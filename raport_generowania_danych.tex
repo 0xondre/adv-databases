@@ -1,0 +1,105 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[polish]{babel}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+\usepackage{array,tabularx,booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage[htt]{hyphenat}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{document}
+\sloppy
+
+\begin{center}
+{\Large\textbf{Zaawansowane Bazy Danych}}\\[3pt]
+Grupa: \textbf{B3}\\[3pt]
+Autorzy: Jędrzej Ciechanowski (273146), Bartosz Iwanicki (273163)
+\end{center}
+\vspace{0.4cm}
+\begin{center}
+{\LARGE\textbf{System lojalnościowy odzieżowej sieci handlowej}}\\[5pt]
+{\large Generowanie i charakterystyka danych syntetycznych}
+\end{center}
+
+\section*{Cel i założenia}
+Zbiór przedstawia klientów programu lojalnościowego, sklepy, warianty produktów, kampanie, zamówienia, pozycje koszyka i księgę punktową polskiej sieci odzieżowej. Dane są syntetyczne: nie opisują rzeczywistych osób ani transakcji. Pozwalają jednak badać zależności typowe dla sprzedaży detalicznej: sezonowość, nierówną aktywność klientów, różnice między sklepami, zróżnicowane koszyki i zmiany salda punktów.
+
+Generator \texttt{generate\_data.py} używa ziarna \texttt{20261001}. Przy tych samych parametrach tworzy identyczne pliki CSV. Identyfikatory, daty i klucze obce powstają w kolejności zgodnej z modelem: najpierw obiekty nadrzędne, potem zamówienia, ich pozycje oraz zdarzenia punktowe. Dzięki temu losowość nie wytwarza osieroconych rekordów. Wszystkie kwoty są wyrażone w PLN z dokładnością do grosza; każdy klient otrzymuje unikalny adres e-mail w fikcyjnej domenie \texttt{example.invalid}.
+
+\section*{Wolumetria}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l r X@{}}
+\toprule
+Relacja & Liczba wierszy & Uzasadnienie skali \\
+\midrule
+\texttt{CUSTOMER} & 400\,000 & Baza członków obejmuje zarówno klientów sporadycznych, jak i często powracających. \\
+\texttt{STORE} & 500 & Sklepy są rozmieszczone w 16 regionach i mają różne formaty oraz powierzchnie. \\
+\texttt{PRODUCT} & 45\,000 & Jest to 7\,500 modeli po sześć wariantów rozmiaru i koloru. \\
+\texttt{CAMPAIGN} & 160 & Kampanie trzech rodzajów nakładają się w czasie i obejmują różne kanały. \\
+\texttt{CUSTOMER\_ORDER} & 2\,400\,000 & Zamówienia obejmują 33 pełne miesiące oraz 1 października 2026 r. \\
+\texttt{ORDER\_LINE} & 6\,170\,930 & Średnio 2,57 pozycji na zamówienie pozwala przedstawić koszyki o różnej wielkości. \\
+\texttt{LOYALTY\_EVENT} & 3\,367\,731 & Oprócz naliczeń występują użycia punktów, bonusy, wygaśnięcia i korekty. \\
+\midrule
+\textbf{Razem} & \textbf{12\,384\,321} & Liczności potwierdzono w Oracle poleceniem \texttt{COUNT(*)}. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Zdarzeń punktowych jest o 967\,731, czyli o 40,3\%, więcej niż zamówień. Wynika to przede wszystkim z częstszego używania zgromadzonych punktów, a nie z dzielenia naliczenia za pojedynczy zakup na pozycje. Pliki CSV zajmują około 931 MB. Dane załadowano do jednego schematu \texttt{LOYALTY} w Oracle Database Free uruchomionym w Dockerze.
+
+\section*{Sposób generowania danych}
+
+\subsection*{Klienci i geografia}
+Daty rejestracji 400\,000 klientów są losowane z okresu od stycznia 2022 r. do sierpnia 2026 r., a następnie sortowane. Rosnący identyfikator odpowiada więc w przybliżeniu kolejności dołączenia do programu. Zamówienie może dostać tylko klient zarejestrowany przed chwilą zakupu. Losowanie klienta łączy rozkład jednostajny (55\% wyborów) z rozkładem opartym na potędze \(u^{2,2}\) (45\% wyborów). Drugi składnik zwiększa udział wcześniejszych rejestracji, które miały więcej czasu na powtarzanie zakupów. Powstaje grupa klientów aktywnych wielokrotnie i długi ogon osób kupujących rzadko.
+
+Miasta są losowane z wagami, dlatego największe ośrodki, takie jak Warszawa, Kraków i Wrocław, pojawiają się częściej. Region i miasto są niezależnie ukrywane w części profili, aby występowały także wartości \texttt{NULL}. Status konta jest losowany z wagami 92/3/5\% dla \texttt{ACTIVE/SUSPENDED/CLOSED}, a segment \texttt{VIP} z prawdopodobieństwem około 5,5\%. Zgoda marketingowa ma prawdopodobieństwo 64\%; data urodzenia jest obecna w około 72\% profili, a lokalizacja w około 90\%. Adres e-mail jest obowiązkowy i występuje u 100\% klientów. Braki w datach urodzenia i lokalizacjach odpowiadają opcjonalnym polom formularza, nie błędom w danych.
+
+W utworzonym zbiorze jest 377\,813 klientów \texttt{STANDARD} i 22\,187 \texttt{VIP}; 368\,323 kont jest aktywnych, 11\,876 zawieszonych, a 19\,801 zamkniętych. Zgodę marketingową wyraziło 256\,532 klientów.
+
+\subsection*{Sklepy, produkty i kampanie}
+Format sklepu ma wagi 51/29/15/5\% dla \texttt{MALL/STREET/OUTLET/FLAGSHIP}. Powierzchnia jest zależna od formatu, zaś około 94\% sklepów pozostaje aktywnych. Przy przypisywaniu zamówienia stacjonarnego większy sklep ma nieco wyższą wagę, dodatkowo modyfikowaną losowym czynnikiem. Zapobiega to jednakowym wolumenom sprzedaży w sklepach. Faktycznie powstało 267 sklepów \texttt{MALL}, 148 \texttt{STREET}, 72 \texttt{OUTLET} i 13 \texttt{FLAGSHIP}; aktywnych jest 466.
+
+Każde sześć kolejnych SKU to warianty jednego modelu: mają wspólną kategorię, kolekcję, grupę docelową i cenę katalogową, lecz inne pary rozmiar--kolor. Kategorie mają wagi odpowiadające asortymentowi odzieżowemu. Cena bazowa zależy od kategorii i jest mnożona przez czynnik lognormalny, dlatego większość cen mieści się blisko typowej wartości, a droższe produkty tworzą prawostronny ogon. Najliczniejsze są produkty obuwnicze (7\,860 wariantów), T-shirty (7\,728) i spodnie (7\,722). Marka, materiał i koszt jednostkowy mogą być nieznane.
+
+Produkty należą do kolekcji bazowej lub sezonów 2024--2026. Data wprowadzenia zależy od kolekcji; zakup nie wybiera produktu przed tą datą. Kolekcja bazowa ma 8\,214 SKU, a \texttt{WIOSNA\_LATO\_2026} ma 7\,578. Kampanie rozpoczynają się w latach 2024--2026 i trwają od 14 do 75 dni. Losowane są ich typ, kanał, opcjonalny segment docelowy oraz budżet. W zbiorze jest 67 kampanii \texttt{DISCOUNT}, 37 \texttt{SEASON\_SALE} i 56 \texttt{BONUS\_POINTS}.
+
+\subsection*{Czas, kanał i status zamówienia}
+Generator rozdziela 2,4 mln zamówień pomiędzy pełne miesiące od stycznia 2024 r. do września 2026 r. oraz pierwszy dzień października 2026 r. Listopad otrzymuje wagę 1,7, grudzień 1,45, lipiec 1,25, sierpień 1,15, a styczeń 1,2; zwykły miesiąc ma wagę 1. Dla jednego dnia października stosowana jest \(1/31\) wagi pełnego miesiąca, aby nie nadawać mu sztucznie wysokiej sprzedaży. Dzień i sekunda w obrębie wybranego okresu są losowane jednostajnie, a wszystkie daty zamówień sortowane. Zwykły miesiąc zawiera około 64--65 tys. zamówień, listopad około 110 tys., a grudzień około 94 tys. Na 1 października przypada 2\,157 zamówień; ostatnie ma znacznik \texttt{23:59:42}. Wyższe wagi odzwierciedlają wyprzedaże i zakupy sezonowe.
+
+Kanał ma wagi 59/25/16\% dla \texttt{STORE/WEB/MOBILE}, a status 89/7/4\% dla \texttt{COMPLETED/CANCELLED/RETURNED}. Faktycznie utworzono 1\,416\,082 zamówienia stacjonarne, 599\,133 internetowe i 384\,785 mobilnych; 2\,135\,935 zamówień zrealizowano, 168\,213 anulowano, a 95\,852 zwrócono. Sklep jest przypisany wyłącznie do kanału stacjonarnego.
+
+Do zamówienia może zostać przypisana co najwyżej jedna aktywna kampania zgodna z jego datą i kanałem. Gdy istnieje odpowiednia kampania, przypisanie następuje z prawdopodobieństwem 60\%. Dzięki temu część zakupów ma powiązanie kampanijne, a część pozostaje bez niego. W gotowej bazie 1\,246\,606 zamówień wskazuje kampanię.
+
+\subsection*{Pozycje koszyka, ceny i rabaty}
+Liczba pozycji w zamówieniu wynosi od 1 do 6, z wagami odpowiednio 25/29/23/13/7/3\%. Ilość na pozycji wynosi zwykle jedną sztukę (84\% losowań), rzadziej dwie, trzy lub cztery. W gotowym zbiorze średnia to 2,57 pozycji na zamówienie; 1\,105\,179 koszyków zawiera co najmniej trzy pozycje.
+
+Wybór SKU zależy od daty: kolekcja bieżąca ma wagę 75\%, bazowa 15\%, a poprzednia 10\%. W obrębie kolekcji losowanie jest skośne, więc kilka produktów sprzedaje się często, a wiele rzadko. Cena transakcyjna jest lekko odchylona od katalogowej. Kampania rabatowa obniża cenę o losowe 10--35\%; poza nią niewielka część pozycji otrzymuje rabat 5--20\%. Kwoty pozycji są zaokrąglane do grosza, a wartości nagłówka obliczane dokładnie jako sumy pozycji. Zachodzi więc tożsamość \(\text{netto}=\text{brutto}-\text{rabat}\) zarówno na poziomie pozycji, jak i zamówienia.
+
+\subsection*{Punkty i zdarzenia}
+Zrealizowana pozycja daje \(\lfloor\text{kwota netto w PLN}/10\rfloor\) punktów; anulowana i zwrócona daje zero. Suma punktów z pozycji jest księgowana jako jedno zdarzenie \texttt{EARN/ORDER} dla całego zakupu. W bazie jest 2\,135\,935 takich zdarzeń. Dla około jednej czwartej zakupów z odpowiednią kampanią punktową powstaje dodatkowy bonus \texttt{EARN/CAMPAIGN}; jego wysokość zależy od sumy punktów zakupowych oraz zgodności segmentu klienta z celem kampanii. Gotowy zbiór zawiera 91\,490 takich bonusów.
+
+Przed naliczeniem punktów za bieżący zakup klient może wykorzystać punkty zgromadzone wcześniej. Jeżeli saldo wynosi co najmniej 30, losowanie użycia ma prawdopodobieństwo 70\%; kwota obciążenia jest wybierana z wartości 30, 50, 75 i 100 punktów, lecz nie może przekroczyć salda. Powstało 1\,118\,315 zdarzeń \texttt{REDEEM}. Rzadziej generator księguje wygaśnięcia (13\,452) i ręczne korekty (8\,539). Saldo jest aktualizowane przy każdym zdarzeniu, więc użycie i ujemna korekta nie przekraczają punktów dostępnych klientowi. Zdarzenia \texttt{EARN} mają termin ważności rok po zakupie.
+
+\section*{Spójność, odtwarzanie i ograniczenia}
+Polecenie \texttt{generate} zapisuje siedem plików CSV i manifest z parametrami oraz licznościami. Polecenie \texttt{rebuild} dodatkowo odtwarza tabele w schemacie \texttt{LOYALTY}, ładuje je partiami po 5\,000 wierszy i zbiera statystyki Oracle. Ponowne wykonanie zastępuje poprzedni zbiór. W odtworzonym schemacie nie ma dodatkowych indeksów analitycznych; pozostają jedynie indeksy wymagane przez klucze główne i ograniczenia unikalności.
+
+Walidacja w Oracle potwierdziła zgodność liczności z manifestem. Zapytania \texttt{COUNT(email)} i \texttt{COUNT(DISTINCT email)} zwróciły po 400\,000, czyli tyle samo co \texttt{COUNT(*)} klientów. Liczniki naruszeń dla kwot zamówień i pozycji, sumy pozycji względem nagłówka, dat rejestracji, dat kampanii, właścicieli zdarzeń oraz sumy i liczby naliczeń \texttt{EARN/ORDER} wyniosły zero. Można to odtworzyć poleceniami \texttt{generate\_data.py validate} oraz \texttt{generate\_data.py verify-sql}.
+
+Rozkłady są świadomie uproszczone i nie są estymacją rzeczywistej sprzedaży konkretnej sieci. W szczególności wygaśnięcia punktów są losowane na podstawie salda, a nie wyprowadzane z osobnych transz punktów o indywidualnych terminach ważności. Daty zamówień, zdarzeń i aktualizacji kończą się 1 października 2026 r.; opóźnione operacje z tego dnia mają znacznik najwyżej \texttt{23:59:59}. Przyszłe daty w \texttt{expires\_at} oznaczają termin ważności punktów, a nie późniejszą aktywność. Przy późniejszym uruchomieniu zapytań z ruchomymi zakresami dat liczności będą się zmieniać. Te ograniczenia należy uwzględnić przy interpretacji wyników.
+
+\end{document}
