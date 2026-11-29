@@ -1,0 +1,22 @@
+{
+  "seed": 20261001,
+  "order_end_inclusive": "2026-10-01",
+  "rows": {
+    "customer": 400000,
+    "store": 500,
+    "product": 45000,
+    "campaign": 160,
+    "customer_order": 2400000,
+    "order_line": 6170930,
+    "loyalty_event": 3367731
+  },
+  "parameters": {
+    "customers": 400000,
+    "orders": 2400000,
+    "products": 45000,
+    "stores": 500,
+    "campaigns": 160,
+    "campaign_assignment_rate": 0.6,
+    "bonus_campaign_share": 0.25
+  }
+}
