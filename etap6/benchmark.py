@@ -165,7 +165,7 @@ def main():
             deterministic_stats(connection)
             check_counts(connection, expected)
         for name in QUERIES:
-            restart_oracle()  # Clears the SGA, including buffer and shared-pool caches.
+            restart_oracle() 
             plan_file = output / "plans" / f"pass{number}_{name}.txt"
             statement_id = f"E6_{number}_{name}"
             with connect(args) as connection:
