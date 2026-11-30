@@ -188,7 +188,7 @@ CREATE TABLE customer_order (
 );
 
 CREATE TABLE order_line (
-  order_id NUMBER(14) NOT NULL REFERENCES customer_order(order_id),
+  order_id NUMBER(14) NOT NULL,
   line_no NUMBER(5) NOT NULL,
   product_id NUMBER(12) NOT NULL REFERENCES product(product_id),
   quantity NUMBER(5) NOT NULL,
@@ -198,6 +198,8 @@ CREATE TABLE order_line (
   points_earned NUMBER(10) NOT NULL,
   updated_at TIMESTAMP NOT NULL,
   CONSTRAINT pk_order_line PRIMARY KEY (order_id,line_no),
+  CONSTRAINT fk_order_line_order FOREIGN KEY (order_id)
+    REFERENCES customer_order(order_id) ON DELETE CASCADE,
   CONSTRAINT ck_line_amount CHECK (line_no > 0 AND quantity > 0 AND unit_price > 0 AND discount_amount >= 0 AND line_net_amount = quantity * unit_price - discount_amount AND points_earned >= 0)
 );
 

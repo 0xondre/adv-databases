@@ -1,0 +1,41 @@
+Plan hash value: 459810760
+ 
+---------------------------------------------------------------------------------------------------
+| Id  | Operation                | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------------
+|   0 | DELETE STATEMENT         |                | 12895 |   919K|       | 26385   (1)| 00:00:02 |
+|   1 |  DELETE                  | CUSTOMER_ORDER |       |       |       |            |          |
+|*  2 |   HASH JOIN RIGHT SEMI   |                | 12895 |   919K|       | 26385   (1)| 00:00:02 |
+|   3 |    VIEW                  | VW_NSO_1       |  1952 |  9760 |       | 20036   (1)| 00:00:01 |
+|*  4 |     FILTER               |                |       |       |       |            |          |
+|   5 |      SORT GROUP BY       |                |  1952 | 99552 |       | 20036   (1)| 00:00:01 |
+|*  6 |       HASH JOIN OUTER    |                |   195K|  9719K|  7288K| 20033   (1)| 00:00:01 |
+|*  7 |        HASH JOIN         |                |   130K|  5748K|       |  7716   (1)| 00:00:01 |
+|*  8 |         TABLE ACCESS FULL| CUSTOMER       | 19801 |   251K|       |  1367   (1)| 00:00:01 |
+|   9 |         TABLE ACCESS FULL| CUSTOMER_ORDER |  2400K|    73M|       |  6345   (1)| 00:00:01 |
+|* 10 |        TABLE ACCESS FULL | LOYALTY_EVENT  |  3345K|    19M|       |  9106   (1)| 00:00:01 |
+|  11 |    TABLE ACCESS FULL     | CUSTOMER_ORDER |  2400K|   155M|       |  6345   (1)| 00:00:01 |
+---------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$A635ED6F
+   3 - SEL$96A88087 / "VW_NSO_1"@"SEL$A635ED6F"
+   4 - SEL$96A88087
+   8 - SEL$96A88087 / "C"@"SEL$1"
+   9 - SEL$96A88087 / "X"@"SEL$1"
+  10 - SEL$96A88087 / "LOYALTY_EVENT"@"SEL$3"
+  11 - SEL$A635ED6F / "O"@"DEL$1"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - access("O"."CUSTOMER_ID"="CUSTOMER_ID")
+   4 - filter(MAX(CASE  WHEN ("X"."ORDER_STATUS"<>'CANCELLED' OR 
+              "X"."ORDERED_AT">=TIMESTAMP' 2026-07-03 00:00:00' OR "ORDER_ID" IS NOT NULL) THEN 1 ELSE 0 
+              END )=0)
+   6 - access("ORDER_ID"(+)="X"."ORDER_ID")
+   7 - access("X"."CUSTOMER_ID"="C"."CUSTOMER_ID")
+   8 - filter("C"."ACCOUNT_STATUS"='CLOSED')
+  10 - filter("ORDER_ID"(+) IS NOT NULL)

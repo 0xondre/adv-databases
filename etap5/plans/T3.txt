@@ -1,0 +1,114 @@
+Plan hash value: 1894312334
+ 
+------------------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                | Name                      | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+------------------------------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                         |                           |     1 |  2209 |       | 29147   (1)| 00:00:02 |
+|   1 |  TEMP TABLE TRANSFORMATION               |                           |       |       |       |            |          |
+|   2 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6605_39C174 |       |       |       |            |          |
+|*  3 |    TABLE ACCESS FULL                     | CAMPAIGN                  |   112 |  6160 |       |     3   (0)| 00:00:01 |
+|   4 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6606_39C174 |       |       |       |            |          |
+|   5 |    HASH UNIQUE                           |                           |   208K|    10M|    13M|  9149   (1)| 00:00:01 |
+|*  6 |     HASH JOIN                            |                           |   208K|    10M|       |  6349   (1)| 00:00:01 |
+|   7 |      VIEW                                |                           |   112 |  2912 |       |     2   (0)| 00:00:01 |
+|   8 |       TABLE ACCESS FULL                  | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|*  9 |      TABLE ACCESS FULL                   | CUSTOMER_ORDER            |  1109K|    30M|       |  6345   (1)| 00:00:01 |
+|  10 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6607_39C174 |       |       |       |            |          |
+|  11 |    HASH GROUP BY                         |                           |    12 |  1368 |       | 19657   (1)| 00:00:01 |
+|* 12 |     HASH JOIN                            |                           |  5877 |   654K|       | 19656   (1)| 00:00:01 |
+|  13 |      VIEW                                |                           |   112 |  3024 |       |     2   (0)| 00:00:01 |
+|  14 |       TABLE ACCESS FULL                  | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|  15 |      VIEW                                |                           |  5877 |   499K|       | 19654   (1)| 00:00:01 |
+|  16 |       HASH GROUP BY                      |                           |  5877 |   596K|   704K| 19654   (1)| 00:00:01 |
+|  17 |        NESTED LOOPS                      |                           |  5877 |   596K|       | 19513   (1)| 00:00:01 |
+|  18 |         NESTED LOOPS                     |                           |  6873 |   596K|       | 19513   (1)| 00:00:01 |
+|* 19 |          HASH JOIN                       |                           |  2291 |   183K|       | 12639   (1)| 00:00:01 |
+|* 20 |           HASH JOIN                      |                           |  2291 |   152K|       | 11272   (1)| 00:00:01 |
+|  21 |            VIEW                          |                           |   112 |  3024 |       |     2   (0)| 00:00:01 |
+|  22 |             TABLE ACCESS FULL            | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|* 23 |            HASH JOIN                     |                           |   916K|    35M|    89M| 11268   (1)| 00:00:01 |
+|* 24 |             TABLE ACCESS FULL            | CUSTOMER_ORDER            |  2135K|    65M|       |  6347   (1)| 00:00:01 |
+|  25 |             VIEW                         |                           |   155K|  1370K|       |   318   (1)| 00:00:01 |
+|  26 |              TABLE ACCESS FULL           | SYS_TEMP_0FD9D6606_39C174 |   155K|  1370K|       |   318   (1)| 00:00:01 |
+|  27 |           TABLE ACCESS FULL              | CUSTOMER                  |   400K|  5468K|       |  1366   (1)| 00:00:01 |
+|* 28 |          INDEX RANGE SCAN                | PK_ORDER_LINE             |     3 |       |       |     2   (0)| 00:00:01 |
+|  29 |         TABLE ACCESS BY INDEX ROWID      | ORDER_LINE                |     3 |    66 |       |     3   (0)| 00:00:01 |
+|  30 |   SORT ORDER BY                          |                           |     1 |  2209 |       |   338   (2)| 00:00:01 |
+|* 31 |    HASH JOIN                             |                           |     1 |  2209 |       |   337   (2)| 00:00:01 |
+|  32 |     VIEW                                 |                           |     1 |  2090 |       |   330   (2)| 00:00:01 |
+|  33 |      WINDOW SORT                         |                           |     1 |   144 |       |   330   (2)| 00:00:01 |
+|* 34 |       HASH JOIN                          |                           |     1 |   144 |       |   329   (1)| 00:00:01 |
+|  35 |        VIEW                              |                           |     6 |   570 |       |   321   (1)| 00:00:01 |
+|  36 |         SORT GROUP BY                    |                           |     6 |   360 |       |   321   (1)| 00:00:01 |
+|* 37 |          HASH JOIN SEMI                  |                           |   112 |  6720 |       |   320   (1)| 00:00:01 |
+|  38 |           VIEW                           |                           |   112 |  6272 |       |     2   (0)| 00:00:01 |
+|  39 |            TABLE ACCESS FULL             | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|  40 |           VIEW                           | VW_NSO_1                  |   155K|   608K|       |   318   (1)| 00:00:01 |
+|  41 |            VIEW                          |                           |   155K|   608K|       |   318   (1)| 00:00:01 |
+|  42 |             TABLE ACCESS FULL            | SYS_TEMP_0FD9D6606_39C174 |   155K|  1370K|       |   318   (1)| 00:00:01 |
+|  43 |        VIEW                              |                           |     6 |   294 |       |     8  (13)| 00:00:01 |
+|  44 |         HASH GROUP BY                    |                           |     6 |   294 |       |     8  (13)| 00:00:01 |
+|  45 |          VIEW                            |                           |  1320 | 64680 |       |     7   (0)| 00:00:01 |
+|  46 |           TABLE ACCESS FULL              | SYS_TEMP_0FD9D6607_39C174 |  1320 |   146K|       |     7   (0)| 00:00:01 |
+|  47 |     VIEW                                 |                           |  1320 |   153K|       |     7   (0)| 00:00:01 |
+|  48 |      TABLE ACCESS FULL                   | SYS_TEMP_0FD9D6607_39C174 |  1320 |   146K|       |     7   (0)| 00:00:01 |
+------------------------------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$6BC70995
+   2 - SEL$CCA5E655
+   3 - SEL$CCA5E655 / "C"@"SEL$10"
+   4 - SEL$54065350
+   7 - SEL$C42C8493 / "C"@"SEL$1"
+   8 - SEL$C42C8493 / "T1"@"SEL$C42C8493"
+   9 - SEL$54065350 / "O"@"SEL$1"
+  10 - SEL$D96B7615
+  13 - SEL$C42C8491 / "C"@"SEL$2"
+  14 - SEL$C42C8491 / "T1"@"SEL$C42C8491"
+  15 - SEL$91B4BFD9 / "S"@"SEL$2"
+  16 - SEL$91B4BFD9
+  21 - SEL$C42C8492 / "C"@"SEL$6"
+  22 - SEL$C42C8492 / "T1"@"SEL$C42C8492"
+  24 - SEL$91B4BFD9 / "O"@"SEL$8"
+  25 - SEL$FE32BFB3 / "P"@"SEL$6"
+  26 - SEL$FE32BFB3 / "T1"@"SEL$FE32BFB3"
+  27 - SEL$91B4BFD9 / "U"@"SEL$7"
+  28 - SEL$91B4BFD9 / "L"@"SEL$9"
+  29 - SEL$91B4BFD9 / "L"@"SEL$9"
+  32 - SEL$74680776 / "R"@"SEL$3"
+  33 - SEL$74680776
+  35 - SEL$81B4A55D / "G"@"SEL$4"
+  36 - SEL$81B4A55D
+  38 - SEL$C42C8490 / "PERIODS"@"SEL$15"
+  39 - SEL$C42C8490 / "T1"@"SEL$C42C8490"
+  40 - SEL$F42BAC74 / "VW_NSO_1"@"SEL$81B4A55D"
+  41 - SEL$FE32BFB2 / "PARTICIPANTS"@"SEL$16"
+  42 - SEL$FE32BFB2 / "T1"@"SEL$FE32BFB2"
+  43 - SEL$5        / "T"@"SEL$4"
+  44 - SEL$5       
+  45 - SEL$722829E4 / "GROUP_AUDIENCE"@"SEL$5"
+  46 - SEL$722829E4 / "T1"@"SEL$722829E4"
+  47 - SEL$722829E3 / "A"@"SEL$3"
+  48 - SEL$722829E3 / "T1"@"SEL$722829E3"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - filter("C"."STARTS_AT">=TIMESTAMP' 2024-10-01 00:00:00' AND "C"."STARTS_AT"<TIMESTAMP' 2026-10-01 00:00:00' 
+              AND "ENDS_AT">TIMESTAMP' 2024-10-01 00:00:00')
+   6 - access("O"."CAMPAIGN_ID"="C"."CAMPAIGN_ID")
+       filter("O"."ORDERED_AT"<"C"."ENDS_AT" AND "O"."ORDERED_AT">="C"."STARTS_AT")
+   9 - filter("O"."CAMPAIGN_ID" IS NOT NULL AND "O"."ORDER_STATUS"='COMPLETED')
+  12 - access("C"."CAMPAIGN_ID"="S"."CAMPAIGN_ID")
+  19 - access("U"."CUSTOMER_ID"="P"."CUSTOMER_ID")
+  20 - access("P"."CAMPAIGN_ID"="C"."CAMPAIGN_ID")
+       filter("O"."ORDERED_AT">=INTERNAL_FUNCTION("C"."PRE_START_DAY") AND 
+              "O"."ORDERED_AT"<INTERNAL_FUNCTION("C"."END_DAY"))
+  23 - access("O"."CUSTOMER_ID"="P"."CUSTOMER_ID")
+  24 - filter("O"."ORDER_STATUS"='COMPLETED')
+  28 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  31 - access("A"."CAMPAIGN_TYPE"="R"."CAMPAIGN_TYPE" AND "A"."CHANNEL"="R"."CHANNEL" AND "A"."SEASON"="R"."SEASON")
+  34 - access("T"."CAMPAIGN_TYPE"="G"."CAMPAIGN_TYPE" AND "T"."CHANNEL"="G"."CHANNEL" AND "T"."SEASON"="G"."SEASON")
+  37 - access("CAMPAIGN_ID"="CAMPAIGN_ID")

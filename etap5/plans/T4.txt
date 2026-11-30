@@ -1,0 +1,78 @@
+Plan hash value: 720108153
+ 
+---------------------------------------------------------------------------------------------------------
+| Id  | Operation                      | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------------------
+|   0 | INSERT STATEMENT               |                |     1 |    43 |       | 53374   (1)| 00:00:03 |
+|   1 |  LOAD TABLE CONVENTIONAL       | LOYALTY_EVENT  |       |       |       |            |          |
+|   2 |   SORT AGGREGATE               |                |     1 |     6 |       |            |          |
+|   3 |    INDEX FULL SCAN (MIN/MAX)   | SYS_C009381    |     1 |     6 |       |     3   (0)| 00:00:01 |
+|   4 |   WINDOW SORT                  |                |     1 |    43 |       | 53374   (1)| 00:00:03 |
+|*  5 |    VIEW                        |                |     1 |    43 |       | 53370   (1)| 00:00:03 |
+|   6 |     WINDOW SORT                |                |     1 |    61 |       | 53370   (1)| 00:00:03 |
+|*  7 |      HASH JOIN OUTER           |                |     1 |    61 |       | 53369   (1)| 00:00:03 |
+|   8 |       JOIN FILTER CREATE       | :BF0000        |     1 |    45 |       | 35427   (1)| 00:00:02 |
+|   9 |        VIEW                    |                |     1 |    45 |       | 35427   (1)| 00:00:02 |
+|* 10 |         FILTER                 |                |       |       |       |            |          |
+|  11 |          SORT GROUP BY         |                |     1 |   134 |       | 35427   (1)| 00:00:02 |
+|* 12 |           HASH JOIN            |                |   235K|    30M|    12M| 35423   (1)| 00:00:02 |
+|* 13 |            HASH JOIN           |                | 91841 |    10M|    10M| 18453   (1)| 00:00:01 |
+|* 14 |             HASH JOIN ANTI     |                | 91841 |  9237K|  9112K| 15993   (1)| 00:00:01 |
+|* 15 |              HASH JOIN         |                | 97116 |  7966K|       |  6351   (1)| 00:00:01 |
+|* 16 |               TABLE ACCESS FULL| CAMPAIGN       |    42 |  2058 |       |     3   (0)| 00:00:01 |
+|* 17 |               TABLE ACCESS FULL| CUSTOMER_ORDER |  1108K|    36M|       |  6346   (1)| 00:00:01 |
+|* 18 |              TABLE ACCESS FULL | LOYALTY_EVENT  | 60512 |  1122K|       |  9112   (1)| 00:00:01 |
+|* 19 |             TABLE ACCESS FULL  | CUSTOMER       |   368K|  7913K|       |  1367   (1)| 00:00:01 |
+|  20 |            TABLE ACCESS FULL   | ORDER_LINE     |  6170K|    52M|       | 10229   (1)| 00:00:01 |
+|  21 |       VIEW                     |                |   160 |  2560 |       | 17942   (1)| 00:00:01 |
+|  22 |        SORT GROUP BY           |                |   160 |  5120 |       | 17942   (1)| 00:00:01 |
+|  23 |         JOIN FILTER USE        | :BF0000        | 60117 |  1878K|       | 17940   (1)| 00:00:01 |
+|* 24 |          HASH JOIN             |                | 60117 |  1878K|    48M| 17940   (1)| 00:00:01 |
+|  25 |           TABLE ACCESS FULL    | CUSTOMER_ORDER |  2400K|    20M|       |  6339   (1)| 00:00:01 |
+|* 26 |           TABLE ACCESS FULL    | LOYALTY_EVENT  | 60512 |  1359K|       |  9112   (1)| 00:00:01 |
+---------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$10      
+   2 - SEL$11      
+   3 - SEL$11       / "LOYALTY_EVENT"@"SEL$11"
+   5 - SEL$77FA2FC9 / "BUDGETED"@"SEL$10"
+   6 - SEL$77FA2FC9
+   9 - SEL$60E664F7 / "X"@"SEL$1"
+  10 - SEL$60E664F7
+  16 - SEL$60E664F7 / "C"@"SEL$4"
+  17 - SEL$60E664F7 / "O"@"SEL$3"
+  18 - SEL$60E664F7 / "E"@"SEL$7"
+  19 - SEL$60E664F7 / "U"@"SEL$3"
+  20 - SEL$60E664F7 / "L"@"SEL$5"
+  21 - SEL$3ECFA362 / "G"@"SEL$1"
+  22 - SEL$3ECFA362
+  25 - SEL$3ECFA362 / "O"@"SEL$2"
+  26 - SEL$3ECFA362 / "E"@"SEL$2"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   5 - filter("BUDGET" IS NULL OR "BUDGET">="CUMULATIVE_POINTS"*0.10)
+   7 - access("G"."CAMPAIGN_ID"(+)="X"."CAMPAIGN_ID")
+  10 - filter(SUM("L"."POINTS_EARNED")>0)
+  12 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  13 - access("U"."CUSTOMER_ID"="O"."CUSTOMER_ID")
+  14 - access("E"."ORDER_ID"="O"."ORDER_ID")
+  15 - access("C"."CAMPAIGN_ID"="O"."CAMPAIGN_ID")
+       filter("O"."ORDERED_AT">="C"."STARTS_AT" AND "O"."ORDERED_AT"<"C"."ENDS_AT")
+  16 - filter("C"."CAMPAIGN_TYPE"='BONUS_POINTS' AND "C"."ENDS_AT">=TIMESTAMP' 2024-10-01 
+              00:00:00' AND "C"."ENDS_AT"<TIMESTAMP' 2026-10-01 00:00:00' AND "C"."STARTS_AT"<TIMESTAMP' 
+              2026-10-01 00:00:00')
+  17 - filter("O"."CAMPAIGN_ID" IS NOT NULL AND "O"."ORDER_STATUS"='COMPLETED' AND 
+              "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00')
+  18 - filter("E"."SOURCE"='CAMPAIGN' AND "E"."EVENT_TYPE"='EARN')
+  19 - filter("U"."ACCOUNT_STATUS"='ACTIVE')
+  24 - access("O"."ORDER_ID"="E"."ORDER_ID")
+  26 - filter("E"."SOURCE"='CAMPAIGN' AND "E"."EVENT_TYPE"='EARN')
+ 
+Note
+-----
+   - this is an adaptive plan

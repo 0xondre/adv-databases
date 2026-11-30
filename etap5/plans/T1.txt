@@ -1,0 +1,62 @@
+Plan hash value: 2353439425
+ 
+--------------------------------------------------------------------------------------------------------
+| Id  | Operation                     | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT              |                |  3455K|   586M|       |   744K  (1)| 00:00:30 |
+|   1 |  SORT ORDER BY                |                |  3455K|   586M|   729M|   744K  (1)| 00:00:30 |
+|*  2 |   VIEW                        |                |  3455K|   586M|       |   609K  (1)| 00:00:24 |
+|   3 |    WINDOW SORT                |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|   4 |     WINDOW SORT               |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|   5 |      WINDOW SORT              |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|   6 |       HASH GROUP BY           |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|*  7 |        HASH JOIN              |                |  3455K|   421M|  1104K|   215K  (1)| 00:00:09 |
+|   8 |         TABLE ACCESS FULL     | PRODUCT        | 45000 |   571K|       |   238   (0)| 00:00:01 |
+|*  9 |         HASH JOIN             |                |  3487K|   382M|   136M|   194K  (1)| 00:00:08 |
+|* 10 |          VIEW                 |                |  3979K|    91M|       |   130K  (1)| 00:00:06 |
+|  11 |           WINDOW SORT         |                |  3979K|   197M|   244M|   130K  (1)| 00:00:06 |
+|  12 |            HASH GROUP BY      |                |  3979K|   197M|   244M|   130K  (1)| 00:00:06 |
+|* 13 |             HASH JOIN         |                |  3979K|   197M|    73M| 27854   (1)| 00:00:02 |
+|* 14 |              TABLE ACCESS FULL| CUSTOMER_ORDER |  1551K|    56M|       |  6351   (1)| 00:00:01 |
+|  15 |              TABLE ACCESS FULL| ORDER_LINE     |  6170K|    82M|       | 10229   (1)| 00:00:01 |
+|* 16 |          HASH JOIN            |                |  3979K|   345M|   124M| 37924   (1)| 00:00:02 |
+|* 17 |           HASH JOIN           |                |  1551K|   106M|    14M| 12472   (1)| 00:00:01 |
+|* 18 |            TABLE ACCESS FULL  | CUSTOMER       |   368K|    10M|       |  1367   (1)| 00:00:01 |
+|* 19 |            TABLE ACCESS FULL  | CUSTOMER_ORDER |  1551K|    63M|       |  6351   (1)| 00:00:01 |
+|  20 |           TABLE ACCESS FULL   | ORDER_LINE     |  6170K|   111M|       | 10227   (1)| 00:00:01 |
+--------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$11      
+   2 - SEL$49929BDD / "MEASURES"@"SEL$11"
+   3 - SEL$49929BDD
+   8 - SEL$49929BDD / "P"@"SEL$3"
+  10 - SEL$BF82FE11 / "TP"@"SEL$4"
+  11 - SEL$BF82FE11
+  14 - SEL$BF82FE11 / "O"@"SEL$5"
+  15 - SEL$BF82FE11 / "L"@"SEL$5"
+  18 - SEL$49929BDD / "U"@"SEL$1"
+  19 - SEL$49929BDD / "O"@"SEL$1"
+  20 - SEL$49929BDD / "L"@"SEL$2"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - filter(INTERNAL_FUNCTION("MONTH_START")>=TO_DATE(' 2025-10-01 00:00:00', 'syyyy-mm-dd 
+              hh24:mi:ss') AND "SEGMENT_RANK"<=10)
+   7 - access("P"."PRODUCT_ID"="L"."PRODUCT_ID")
+   9 - access(INTERNAL_FUNCTION("TP"."MONTH_START")=TRUNC(INTERNAL_FUNCTION("O"."ORDERED_AT"),'f
+              mmm') AND "TP"."PRODUCT_ID"="L"."PRODUCT_ID")
+  10 - filter("TP"."PRODUCT_RANK"<=0.05)
+  13 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  14 - filter("O"."ORDERED_AT">=TIMESTAMP' 2024-10-01 00:00:00' AND 
+              "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00' AND 
+              "UPDATED_AT">=TIMESTAMP' 2024-10-01 00:00:00')
+  16 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  17 - access("U"."CUSTOMER_ID"="O"."CUSTOMER_ID")
+  18 - filter("U"."ACCOUNT_STATUS"='ACTIVE')
+  19 - filter("O"."ORDERED_AT">=TIMESTAMP' 2024-10-01 00:00:00' AND 
+              "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00' AND 
+              "UPDATED_AT">=TIMESTAMP' 2024-10-01 00:00:00')

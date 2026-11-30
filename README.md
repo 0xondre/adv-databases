@@ -36,6 +36,22 @@ EXIT;
 
 W DBeaverze lub Oracle SQL Developerze utwórz połączenie typu Oracle z parametrami: host `localhost`, port `1521`, typ połączenia **Service name**, nazwa usługi `FREEPDB1`, użytkownik `LOYALTY`, hasło `LoyaltyDev123`. Gotowe zapytania są w [`verify.sql`](verify.sql) oraz katalogu [`workload`](workload).
 
+### Rozkład przykładowej kolumny
+
+Poniższe zapytanie pokazuje rozkład `CUSTOMER.REGION_CODE`, wliczając brak regionu (`NULL`). `ROWS_COUNT` to liczba klientów w grupie, `TOTAL_ROWS` to liczba wszystkich klientów, a `PCT` to udział procentowy grupy:
+
+```sql
+SELECT region_code,
+       COUNT(*) AS rows_count,
+       SUM(COUNT(*)) OVER () AS total_rows,
+       ROUND(100 * COUNT(*) / SUM(COUNT(*)) OVER (), 2) AS pct
+FROM customer
+GROUP BY region_code
+ORDER BY rows_count DESC;
+```
+
+W ten sam sposób można sprawdzić inną kolumnę kategoryczną, zmieniając nazwę tabeli i kolumny w `SELECT`, `FROM` oraz `GROUP BY`. `COUNT(*)` uwzględnia również wiersze z wartością `NULL`.
+
 `rebuild` generuje CSV, usuwa siedem tabel projektu w schemacie `LOYALTY`, tworzy je ponownie i ładuje dane. Każde kolejne uruchomienie zaczyna więc od pustych tabel. Osobne polecenie `generate` tworzy tylko CSV, a `load` odtwarza tabele z istniejących plików. Generator CSV używa biblioteki standardowej Pythona; dostęp do Oracle wymaga `python-oracledb`. Dodatkowych indeksów pod zapytania nie ma; Oracle utrzymuje tylko indeksy wymagane przez `PRIMARY KEY` i `UNIQUE`.
 
 ## Mniejsza próbka
@@ -49,3 +65,9 @@ Próbka zastępuje bieżące dane w `LOYALTY`. Przy małej próbce rzadkie przek
 Implementacje T1–T6 są w katalogu [workload](workload), a pomiar w [benchmark_workload.py](benchmark_workload.py). Benchmark wykonuje jeden przebieg rozgrzewający i trzy mierzone; transakcje zapisujące wycofuje przez `ROLLBACK`. T6 usuwa po 100 kwalifikujących się zamówień w jednej transakcji. Aktualne wyniki znajdują się w [raporcie](raport_danych.md).
 
 Źródło informacji o obrazie Oracle Free: [repozytorium gvenzl/oci-oracle-free](https://github.com/gvenzl/oci-oracle-free/blob/main/README.md).
+
+## Etap 6 — pomiary
+
+Automatyczny pomiar zapytań T1–T6 z etapu 5 jest opisany w [etap6/README.md](etap6/README.md). Uruchomienie `.venv/bin/python etap6/benchmark.py` odtwarza dane przed każdym z pięciu pełnych przebiegów, restartuje Oracle przed każdym zapytaniem i zapisuje czasy oraz plany w osobnym katalogu wyników. Polecenie można powtórzyć podczas prezentacji; powstanie wtedy nowy katalog wyników.
+
+Archiwum `etap5/baseline_data.tar.gz` nie jest przechowywane w GitHubie ze względu na rozmiar. Przed odtworzeniem pomiaru pobierz je z osobnego magazynu do tej ścieżki i rozpakuj do `data/`; kontrola SHA-256 weryfikuje zarówno archiwum, jak i pliki CSV. Lokalna kopia archiwum nie jest usuwana przez Git.

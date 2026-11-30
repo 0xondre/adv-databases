@@ -1,0 +1,938 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{geometry}
+\usepackage{pdflscape}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\geometry{margin=2cm}
+\hypersetup{colorlinks=true,linkcolor=blue}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\lstdefinestyle{sql}{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,keepspaces=true,frame=single,showstringspaces=false}
+\lstdefinestyle{plan}{basicstyle=\ttfamily\scriptsize,breaklines=true,columns=fixed,keepspaces=true,frame=single,showstringspaces=false}
+\begin{document}
+\begin{center}
+{\Large\bfseries Zaawansowane Bazy Danych}\\[3pt]
+Grupa B3\\
+Jędrzej Ciechanowski (273146), Bartosz Iwanicki (273163)\\[8pt]
+{\LARGE\bfseries System lojalnościowy odzieżowej sieci handlowej}\\[3pt]
+{\large Etap 5: zapytania i plany wykonania}
+\end{center}
+
+\section*{Założenia i metoda}
+Dokument rozwija zapytania T1--T6 z etapu 4. Wszystkie odwołania do \texttt{SYSDATE} i \texttt{SYSTIMESTAMP} zastąpiono stałą datą odniesienia 1 października 2026 r. Okna miesięczne kończą się przed tą datą. Dzięki temu późniejsze porównanie planów będzie dotyczyć tego samego zakresu danych. Data ta nie jest funkcją na kolumnie tabeli: predykat \texttt{ORDERED\_AT >= ...} pozostaje zakresem na surowej kolumnie.
+
+Plany pobrano przez \texttt{EXPLAIN PLAN} oraz \texttt{DBMS\_XPLAN.DISPLAY} z opcją \texttt{TYPICAL +PREDICATE +ALIAS +NOTE}. Są to plany oszacowane, nie pomiary rzeczywistego wykonania. Nie uruchamiano instrukcji modyfikujących dane. Oracle Free 23.26.3.0.0; statystyki siedmiu tabel z 25 października 2026 r. W bazie są tylko indeksy wynikające z kluczy głównych i ograniczeń \texttt{UNIQUE}. Oszacowany koszt jest jednostką optymalizatora, nie czasem w sekundach.
+
+\section*{Stały stan bazy danych}
+Punktem odniesienia jest zrzut siedmiu plików CSV i \texttt{manifest.json} w archiwum \texttt{baseline\_data.tar.gz}. Generator użył ziarna \texttt{20261001}; zbiór zawiera 400~000 klientów, 2~400~000 zamówień i 6~170~930 pozycji. Plik \texttt{baseline\_sha256.txt} utrwala sumy SHA-256 schematu, manifestu i każdego CSV. Przed porównaniem należy sprawdzić sumy, odtworzyć tabele i sprawdzić ich liczności:
+\begin{lstlisting}[style=sql]
+tar -xzf etap5/baseline_data.tar.gz -C data
+.venv/bin/python etap5/verify_baseline.py
+docker compose up -d --wait
+.venv/bin/python generate_data.py load --outdir data
+.venv/bin/python etap5/verify_baseline.py --db
+.venv/bin/python etap5/collect_plans.py
+\end{lstlisting}
+\texttt{load} usuwa i tworzy ponownie siedem tabel projektu, wczytuje dokładnie te same CSV oraz zbiera statystyki. Usuwa tym samym indeksy dodane na próbę. Dla każdego wariantu należy najpierw zebrać nowy plan bazowy po odtworzeniu danych, następnie utworzyć jeden testowany indeks i ponownie zebrać plan. Podczas pomiarów zapisy T4--T6 należy wycofywać poleceniem \texttt{ROLLBACK}; nie wykonywać \texttt{COMMIT}. Kontrola liczności po pomiarze wykrywa część przypadkowych zmian, a pełny reset z zamrożonych CSV przywraca dokładnie stan wyjściowy. Archiwum i plik sum kontrolnych trzeba zachować razem z raportem.
+
+\section*{Punkt odniesienia do przyszłego porównania}
+\begin{center}
+\begin{tabular}{lllll}
+\hline
+Instrukcja & Hash planu & Koszt & Wiersze szac. & Główne źródła kosztu\\
+\hline
+T1 & 2353439425 & 744K & 3455K & zamówienia, pozycje, analityka\\
+T2 & 1741567176 & 21131 & 12 & zamówienia, kalendarz\\
+T3 & 1894312334 & 29147 & 1 & zamówienia, złączenia\\
+T4 & 720108153 & 53374 & 1 & zamówienia, zdarzenia\\
+T5 & 2415953611 & 89117 & 184K & agregacje, percentyle\\
+T6 & 459810760 & 26385 & 12895 & zamówienia, zdarzenia\\
+\hline
+\end{tabular}
+\end{center}
+
+\section*{Predykaty i kandydaci na indeksy}
+W sekcji \texttt{Predicate Information} planu \texttt{access} oznacza warunek użyty do dostępu lub złączenia, a \texttt{filter} warunek sprawdzany po odczycie. Kluczowe filtry zakresowe na \texttt{ORDERED\_AT}, \texttt{STARTS\_AT} i \texttt{ENDS\_AT} nie nakładają funkcji na kolumnę. Można dla nich testować zwykłe indeksy, np. \texttt{(ORDER\_STATUS, ORDERED\_AT)} lub \texttt{(ORDER\_CHANNEL, ORDER\_STATUS, ORDERED\_AT)}.
+
+Wyrażenia \texttt{TRUNC(ORDERED\_AT, 'MM')} w T1 oraz \texttt{TRUNC(ORDERED\_AT)} w T2 są kandydatami na indeksy funkcyjne. Indeks funkcyjny ma sens wtedy, gdy predykat lub złączenie korzysta z tego samego wyrażenia. Samo zastąpienie \texttt{SYSDATE} stałą nie tworzy potrzeby indeksu funkcyjnego; usuwa zmienność granic przedziału. Dla zakresu dat na oryginalnej kolumnie należy porównać zwykły indeks z pełnym skanem. Proponowane DDL w pliku \texttt{index\_candidates.sql} nie zostało wykonane, aby zachować plan bazowy.
+
+\section*{Uwaga do T6}
+Klucz obcy \texttt{FK\_ORDER\_LINE\_ORDER} ma opcję \texttt{ON DELETE CASCADE}. T6 jest jedną instrukcją \texttt{DELETE}; Oracle usuwa odpowiadające pozycje zamówień automatycznie. Zamówienia powiązane z \texttt{LOYALTY\_EVENT} nadal nie są usuwane, ponieważ wyklucza je warunek zapytania, a ten drugi klucz obcy nie ma kaskady. Dla istniejącej bazy zmianę ograniczenia zapisano w \texttt{migrate\_cascade.sql}. Zmiana definicji ograniczenia nie zmienia danych w tabelach.
+
+\clearpage
+\section*{T1. Miesięczna sprzedaż bestsellerów}
+Dwa odczyty \texttt{CUSTOMER\_ORDER} i \texttt{ORDER\_LINE} tworzą kosztowną część planu. Predykat zakresowy \texttt{ORDERED\_AT} występuje jako \texttt{filter} przy pełnym skanie (Id 14 i 19). Porównanie miesiąca w złączeniu używa \texttt{TRUNC(ORDERED\_AT,\,'MM')} (Id 9). Indeks funkcyjny na tej funkcji jest kandydatem do sprawdzenia; do zakresu 24 miesięcy bardziej naturalny jest indeks na surowej dacie.
+\subsection*{Zapytanie}
+\begin{lstlisting}[style=sql]
+WITH product_sales AS (
+  SELECT TRUNC(o.ordered_at, 'MM') month_start, l.product_id, SUM(l.quantity) units_sold
+  FROM customer_order o JOIN order_line l ON l.order_id = o.order_id
+  WHERE o.order_status = 'COMPLETED'
+    AND o.ordered_at >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24)
+    AND o.ordered_at < TRUNC(DATE '2026-10-01', 'MM')
+  GROUP BY TRUNC(o.ordered_at, 'MM'), l.product_id
+), top_products AS (
+  SELECT month_start, product_id,
+         PERCENT_RANK() OVER (PARTITION BY month_start ORDER BY units_sold DESC) product_rank
+  FROM product_sales
+), bestseller_lines AS (
+  SELECT tp.month_start, o.order_id, o.customer_id, u.customer_segment, p.category,
+         CASE WHEN u.birth_date IS NULL THEN 'BRAK DANYCH'
+              WHEN MONTHS_BETWEEN(TRUNC(o.ordered_at), u.birth_date) < 12 * 30 THEN '<30'
+              WHEN MONTHS_BETWEEN(TRUNC(o.ordered_at), u.birth_date) < 12 * 45 THEN '30-44'
+              WHEN MONTHS_BETWEEN(TRUNC(o.ordered_at), u.birth_date) < 12 * 60 THEN '45-59'
+              ELSE '60+' END age_group,
+         CASE WHEN TRUNC(o.ordered_at) - TRUNC(o.ordered_at, 'IW') >= 5 THEN 1 ELSE 0 END is_weekend,
+         l.quantity, l.line_net_amount
+  FROM customer_order o
+  JOIN customer u ON u.customer_id = o.customer_id AND u.account_status = 'ACTIVE'
+  JOIN order_line l ON l.order_id = o.order_id
+  JOIN product p ON p.product_id = l.product_id
+  JOIN top_products tp ON tp.month_start = TRUNC(o.ordered_at, 'MM')
+                      AND tp.product_id = l.product_id AND tp.product_rank <= 0.05
+  WHERE o.order_status = 'COMPLETED'
+    AND o.ordered_at >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24)
+    AND o.ordered_at < TRUNC(DATE '2026-10-01', 'MM')
+), group_month AS (
+  SELECT month_start, customer_segment, age_group, category,
+         COUNT(DISTINCT customer_id) customers, COUNT(DISTINCT order_id) order_count,
+         SUM(quantity) units, SUM(line_net_amount) net_sales,
+         ROUND(100 * SUM(CASE WHEN is_weekend = 1 THEN line_net_amount ELSE 0 END)
+               / NULLIF(SUM(line_net_amount), 0), 2) weekend_share_pct
+  FROM bestseller_lines
+  GROUP BY month_start, customer_segment, age_group, category
+), measures AS (
+  SELECT g.*,
+         ROUND(net_sales / customers, 2) net_per_customer,
+         ROUND(100 * RATIO_TO_REPORT(net_sales) OVER (PARTITION BY month_start), 2) month_share_pct,
+         LAG(month_start) OVER (PARTITION BY customer_segment, age_group, category
+                                ORDER BY month_start) prev_month,
+         LAG(net_sales) OVER (PARTITION BY customer_segment, age_group, category
+                              ORDER BY month_start) prev_net,
+         LAG(month_start) OVER (PARTITION BY customer_segment, age_group, category,
+                                             EXTRACT(MONTH FROM month_start)
+                                ORDER BY month_start) last_year_month,
+         LAG(net_sales) OVER (PARTITION BY customer_segment, age_group, category,
+                                           EXTRACT(MONTH FROM month_start)
+                              ORDER BY month_start) last_year_net,
+         DENSE_RANK() OVER (PARTITION BY month_start, customer_segment
+                            ORDER BY net_sales DESC) segment_rank
+  FROM group_month g
+)
+SELECT TO_CHAR(month_start, 'YYYY-MM') miesiac,
+       TO_CHAR(month_start, 'FMMonth', 'NLS_DATE_LANGUAGE=POLISH') nazwa_miesiaca,
+       TO_CHAR(month_start, 'YYYY') || '-Q' || TO_CHAR(month_start, 'Q') kwartal,
+       customer_segment, age_group, category, segment_rank,
+       customers, order_count, units, net_sales, net_per_customer,
+       month_share_pct, weekend_share_pct,
+       CASE WHEN prev_month = ADD_MONTHS(month_start, -1)
+            THEN net_sales - prev_net END mom_change,
+       CASE WHEN last_year_month = ADD_MONTHS(month_start, -12)
+            THEN ROUND(100 * (net_sales - last_year_net) / NULLIF(last_year_net, 0), 2) END yoy_change_pct
+FROM measures
+WHERE month_start >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -12) AND segment_rank <= 10
+ORDER BY month_start, customer_segment, segment_rank;
+\end{lstlisting}
+
+\subsection*{Plan zapytania i predykaty}
+\begin{landscape}
+\begin{lstlisting}[style=plan]
+Plan hash value: 2353439425
+ 
+--------------------------------------------------------------------------------------------------------
+| Id  | Operation                     | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT              |                |  3455K|   586M|       |   744K  (1)| 00:00:30 |
+|   1 |  SORT ORDER BY                |                |  3455K|   586M|   729M|   744K  (1)| 00:00:30 |
+|*  2 |   VIEW                        |                |  3455K|   586M|       |   609K  (1)| 00:00:24 |
+|   3 |    WINDOW SORT                |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|   4 |     WINDOW SORT               |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|   5 |      WINDOW SORT              |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|   6 |       HASH GROUP BY           |                |  3455K|   421M|   450M|   609K  (1)| 00:00:24 |
+|*  7 |        HASH JOIN              |                |  3455K|   421M|  1104K|   215K  (1)| 00:00:09 |
+|   8 |         TABLE ACCESS FULL     | PRODUCT        | 45000 |   571K|       |   238   (0)| 00:00:01 |
+|*  9 |         HASH JOIN             |                |  3487K|   382M|   136M|   194K  (1)| 00:00:08 |
+|* 10 |          VIEW                 |                |  3979K|    91M|       |   130K  (1)| 00:00:06 |
+|  11 |           WINDOW SORT         |                |  3979K|   197M|   244M|   130K  (1)| 00:00:06 |
+|  12 |            HASH GROUP BY      |                |  3979K|   197M|   244M|   130K  (1)| 00:00:06 |
+|* 13 |             HASH JOIN         |                |  3979K|   197M|    73M| 27854   (1)| 00:00:02 |
+|* 14 |              TABLE ACCESS FULL| CUSTOMER_ORDER |  1551K|    56M|       |  6351   (1)| 00:00:01 |
+|  15 |              TABLE ACCESS FULL| ORDER_LINE     |  6170K|    82M|       | 10229   (1)| 00:00:01 |
+|* 16 |          HASH JOIN            |                |  3979K|   345M|   124M| 37924   (1)| 00:00:02 |
+|* 17 |           HASH JOIN           |                |  1551K|   106M|    14M| 12472   (1)| 00:00:01 |
+|* 18 |            TABLE ACCESS FULL  | CUSTOMER       |   368K|    10M|       |  1367   (1)| 00:00:01 |
+|* 19 |            TABLE ACCESS FULL  | CUSTOMER_ORDER |  1551K|    63M|       |  6351   (1)| 00:00:01 |
+|  20 |           TABLE ACCESS FULL   | ORDER_LINE     |  6170K|   111M|       | 10227   (1)| 00:00:01 |
+--------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$11      
+   2 - SEL$49929BDD / "MEASURES"@"SEL$11"
+   3 - SEL$49929BDD
+   8 - SEL$49929BDD / "P"@"SEL$3"
+  10 - SEL$BF82FE11 / "TP"@"SEL$4"
+  11 - SEL$BF82FE11
+  14 - SEL$BF82FE11 / "O"@"SEL$5"
+  15 - SEL$BF82FE11 / "L"@"SEL$5"
+  18 - SEL$49929BDD / "U"@"SEL$1"
+  19 - SEL$49929BDD / "O"@"SEL$1"
+  20 - SEL$49929BDD / "L"@"SEL$2"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - filter(INTERNAL_FUNCTION("MONTH_START")>=TO_DATE(' 2025-10-01 00:00:00', 'syyyy-mm-dd 
+              hh24:mi:ss') AND "SEGMENT_RANK"<=10)
+   7 - access("P"."PRODUCT_ID"="L"."PRODUCT_ID")
+   9 - access(INTERNAL_FUNCTION("TP"."MONTH_START")=TRUNC(INTERNAL_FUNCTION("O"."ORDERED_AT"),'f
+              mmm') AND "TP"."PRODUCT_ID"="L"."PRODUCT_ID")
+  10 - filter("TP"."PRODUCT_RANK"<=0.05)
+  13 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  14 - filter("O"."ORDERED_AT">=TIMESTAMP' 2024-10-01 00:00:00' AND 
+              "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00' AND 
+              "UPDATED_AT">=TIMESTAMP' 2024-10-01 00:00:00')
+  16 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  17 - access("U"."CUSTOMER_ID"="O"."CUSTOMER_ID")
+  18 - filter("U"."ACCOUNT_STATUS"='ACTIVE')
+  19 - filter("O"."ORDERED_AT">=TIMESTAMP' 2024-10-01 00:00:00' AND 
+              "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00' AND 
+              "UPDATED_AT">=TIMESTAMP' 2024-10-01 00:00:00')
+\end{lstlisting}
+\end{landscape}
+
+\paragraph{Wnioski z planu}
+Oracle dwukrotnie skanuje \texttt{CUSTOMER\_ORDER} i \texttt{ORDER\_LINE}, a wyniki łączy metodą \texttt{HASH JOIN}. Duża część kosztu wynika z agregacji oraz kilku sortowań potrzebnych funkcjom analitycznym; plan szacuje dla nich setki megabajtów przestrzeni tymczasowej. Warunek ostatnich 12 miesięcy i ograniczenie rankingu są nakładane dopiero na wynik obliczeń, dlatego nie zmniejszają pracy wcześniejszych etapów. W pierwszej kolejności warto porównać zwykły indeks daty ze skanem pełnym, pamiętając, że sam indeks nie wyeliminuje sortowań.
+
+\clearpage
+\section*{T2. Dni rekordowej sprzedaży sklepów}
+Sprzedaż dzienna opiera się na pełnym skanie \texttt{CUSTOMER\_ORDER} (Id 15). Warunki kanału, statusu i przedziału dat są filtrami. Kalendarz daje 1094 dni, a \texttt{TRUNC(ORDERED\_AT)} tworzy klucz agregacji po dniu. Funkcyjny indeks dzienny może być testowany osobno; jego użycie nie wynika automatycznie z samej agregacji.
+\subsection*{Zapytanie}
+\begin{lstlisting}[style=sql]
+WITH calendar_days AS (
+  SELECT ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24) - 364 + LEVEL - 1 sales_day
+  FROM dual
+  CONNECT BY LEVEL <= TRUNC(DATE '2026-10-01', 'MM') - ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24) + 364
+), sales AS (
+  SELECT o.store_id, TRUNC(o.ordered_at) sales_day, SUM(o.net_amount) net_sales
+  FROM customer_order o
+  WHERE o.order_channel = 'STORE' AND o.order_status = 'COMPLETED'
+    AND o.ordered_at >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24) - 364
+    AND o.ordered_at < TRUNC(DATE '2026-10-01', 'MM')
+  GROUP BY o.store_id, TRUNC(o.ordered_at)
+), shop_days AS (
+  SELECT s.store_id, s.region_code, s.store_format, s.opened_on, d.sales_day,
+         NVL(x.net_sales, 0) net_sales
+  FROM store s CROSS JOIN calendar_days d
+  LEFT JOIN sales x ON x.store_id = s.store_id AND x.sales_day = d.sales_day
+  WHERE s.is_active = 'Y'
+), measures AS (
+  SELECT sd.*,
+         LAG(net_sales, 364) OVER (PARTITION BY store_id ORDER BY sales_day) last_year_sales,
+         PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY net_sales)
+           OVER (PARTITION BY region_code, sales_day) region_p90
+  FROM shop_days sd
+), record_days AS (
+  SELECT m.*,
+         CASE WHEN net_sales > region_p90 AND net_sales > last_year_sales AND net_sales > 0
+              THEN 1 ELSE 0 END is_record
+  FROM measures m
+  WHERE sales_day >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24)
+    AND sales_day >= opened_on
+), weekday_records AS (
+  SELECT region_code, store_format, sales_day - TRUNC(sales_day, 'IW') weekday_no,
+         ROW_NUMBER() OVER (PARTITION BY region_code, store_format
+                            ORDER BY SUM(is_record) DESC, sales_day - TRUNC(sales_day, 'IW')) rn
+  FROM record_days
+  GROUP BY region_code, store_format, sales_day - TRUNC(sales_day, 'IW')
+), month_records AS (
+  SELECT region_code, store_format, TRUNC(sales_day, 'MM') month_start, SUM(is_record) records,
+         ROW_NUMBER() OVER (PARTITION BY region_code, store_format
+                            ORDER BY SUM(is_record) DESC, TRUNC(sales_day, 'MM')) rn
+  FROM record_days
+  GROUP BY region_code, store_format, TRUNC(sales_day, 'MM')
+), summary AS (
+  SELECT region_code, store_format,
+         COUNT(DISTINCT store_id) stores, COUNT(*) store_days, SUM(is_record) record_days,
+         ROUND(100 * SUM(is_record) / COUNT(*), 2) record_rate_pct,
+         ROUND(100 * SUM(CASE WHEN EXTRACT(MONTH FROM sales_day) IN (11, 12) THEN is_record ELSE 0 END)
+               / NULLIF(SUM(is_record), 0), 2) nov_dec_record_share_pct,
+         ROUND(AVG(MONTHS_BETWEEN(sales_day, opened_on)) / 12, 1) avg_store_age_years
+  FROM record_days
+  GROUP BY region_code, store_format
+), ranked AS (
+  SELECT s.*,
+         ROUND(AVG(record_rate_pct) OVER (PARTITION BY store_format), 2) format_avg_rate_pct,
+         RANK() OVER (PARTITION BY store_format ORDER BY record_rate_pct DESC) format_rank
+  FROM summary s
+)
+SELECT r.store_format, r.format_rank, r.region_code, r.stores, r.store_days, r.record_days,
+       r.record_rate_pct, r.format_avg_rate_pct, r.nov_dec_record_share_pct, r.avg_store_age_years,
+       TO_CHAR(TRUNC(DATE '2026-10-01', 'IW') + w.weekday_no, 'FMDay', 'NLS_DATE_LANGUAGE=POLISH') top_weekday,
+       TO_CHAR(m.month_start, 'YYYY-MM') top_month, m.records top_month_records
+FROM ranked r
+JOIN weekday_records w ON w.region_code = r.region_code AND w.store_format = r.store_format AND w.rn = 1
+JOIN month_records m ON m.region_code = r.region_code AND m.store_format = r.store_format AND m.rn = 1
+WHERE r.record_rate_pct > r.format_avg_rate_pct
+ORDER BY r.store_format, r.format_rank, r.region_code;
+\end{lstlisting}
+
+\subsection*{Plan zapytania i predykaty}
+\begin{landscape}
+\begin{lstlisting}[style=plan]
+Plan hash value: 1741567176
+ 
+------------------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                | Name                      | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+------------------------------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                         |                           |    12 |  2220 |       | 21131   (1)| 00:00:01 |
+|   1 |  TEMP TABLE TRANSFORMATION               |                           |       |       |       |            |          |
+|   2 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6602_39C174 |       |       |       |            |          |
+|*  3 |    VIEW                                  |                           |  6916 |   452K|       | 20881   (1)| 00:00:01 |
+|   4 |     WINDOW SORT                          |                           |  6916 |   351K|       | 20881   (1)| 00:00:01 |
+|   5 |      WINDOW SORT                         |                           |  6916 |   351K|       | 20881   (1)| 00:00:01 |
+|*  6 |       HASH JOIN OUTER                    |                           |  6916 |   351K|       | 20879   (1)| 00:00:01 |
+|   7 |        MERGE JOIN CARTESIAN              |                           |   466 | 13980 |       |     5   (0)| 00:00:01 |
+|   8 |         VIEW                             |                           |     1 |     6 |       |     2   (0)| 00:00:01 |
+|*  9 |          CONNECT BY WITHOUT FILTERING    |                           |       |       |       |            |          |
+|  10 |           FAST DUAL                      |                           |     1 |       |       |     2   (0)| 00:00:01 |
+|  11 |         BUFFER SORT                      |                           |   466 | 11184 |       |     5   (0)| 00:00:01 |
+|* 12 |          TABLE ACCESS FULL               | STORE                     |   466 | 11184 |       |     3   (0)| 00:00:01 |
+|  13 |        VIEW                              |                           |  1259K|    26M|       | 20872   (1)| 00:00:01 |
+|  14 |         HASH GROUP BY                    |                           |  1259K|    55M|    77M| 20872   (1)| 00:00:01 |
+|* 15 |          TABLE ACCESS FULL               | CUSTOMER_ORDER            |  1259K|    55M|       |  6352   (1)| 00:00:01 |
+|  16 |   SORT ORDER BY                          |                           |    12 |  2220 |       |   250   (4)| 00:00:01 |
+|* 17 |    HASH JOIN                             |                           |    12 |  2220 |       |   249   (3)| 00:00:01 |
+|* 18 |     HASH JOIN                            |                           |    23 |  3289 |       |   227   (2)| 00:00:01 |
+|* 19 |      VIEW                                |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|* 20 |       WINDOW SORT PUSHED RANK            |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  21 |        HASH GROUP BY                     |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  22 |         VIEW                             |                           |  6916 |   195K|       |    19   (0)| 00:00:01 |
+|  23 |          TABLE ACCESS FULL               | SYS_TEMP_0FD9D6602_39C174 |  6916 |   297K|       |    19   (0)| 00:00:01 |
+|* 24 |      VIEW                                |                           |    46 |  5244 |       |   206   (1)| 00:00:01 |
+|  25 |       WINDOW SORT                        |                           |    46 |  5428 |  1000K|   206   (1)| 00:00:01 |
+|  26 |        HASH GROUP BY                     |                           |    46 |  5428 |  1000K|   206   (1)| 00:00:01 |
+|  27 |         VIEW                             | VW_DAG_0                  |  6916 |   796K|       |    20   (5)| 00:00:01 |
+|  28 |          HASH GROUP BY                   |                           |  6916 |   276K|       |    20   (5)| 00:00:01 |
+|  29 |           VIEW                           |                           |  6916 |   276K|       |    19   (0)| 00:00:01 |
+|  30 |            TABLE ACCESS FULL             | SYS_TEMP_0FD9D6602_39C174 |  6916 |   297K|       |    19   (0)| 00:00:01 |
+|* 31 |     VIEW                                 |                           |    32 |  1344 |       |    21  (10)| 00:00:01 |
+|* 32 |      WINDOW SORT PUSHED RANK             |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  33 |       HASH GROUP BY                      |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  34 |        VIEW                              |                           |  6916 |   195K|       |    19   (0)| 00:00:01 |
+|  35 |         TABLE ACCESS FULL                | SYS_TEMP_0FD9D6602_39C174 |  6916 |   297K|       |    19   (0)| 00:00:01 |
+------------------------------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$20DAB4D6
+   2 - SEL$9       
+   3 - SEL$3B0AF40A / "M"@"SEL$9"
+   4 - SEL$3B0AF40A
+   8 - SEL$5        / "D"@"SEL$3"
+   9 - SEL$5       
+  10 - SEL$5        / "DUAL"@"SEL$5"
+  12 - SEL$3B0AF40A / "S"@"SEL$3"
+  13 - SEL$6        / "X"@"SEL$4"
+  14 - SEL$6       
+  15 - SEL$6        / "O"@"SEL$6"
+  19 - SEL$10       / "W"@"SEL$1"
+  20 - SEL$10      
+  22 - SEL$D422CD18 / "RECORD_DAYS"@"SEL$10"
+  23 - SEL$D422CD18 / "T1"@"SEL$D422CD18"
+  24 - SEL$3A6674F7 / "R"@"SEL$1"
+  25 - SEL$3A6674F7
+  27 - SEL$9B94FA1B / "VW_DAG_0"@"SEL$3A6674F7"
+  28 - SEL$9B94FA1B
+  29 - SEL$D422CD16 / "RECORD_DAYS"@"SEL$12"
+  30 - SEL$D422CD16 / "T1"@"SEL$D422CD16"
+  31 - SEL$11       / "M"@"SEL$2"
+  32 - SEL$11      
+  34 - SEL$D422CD17 / "RECORD_DAYS"@"SEL$11"
+  35 - SEL$D422CD17 / "T1"@"SEL$D422CD17"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - filter(INTERNAL_FUNCTION("SALES_DAY")>=TO_DATE(' 2024-10-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AND 
+              "OPENED_ON"<=INTERNAL_FUNCTION("SALES_DAY"))
+   6 - access("X"."STORE_ID"(+)="S"."STORE_ID" AND INTERNAL_FUNCTION("X"."SALES_DAY"(+))=INTERNAL_FUNCTION("D"."SALES_
+              DAY"))
+   9 - filter(LEVEL<=1094)
+  12 - filter("S"."IS_ACTIVE"='Y')
+  15 - filter("O"."ORDER_CHANNEL"='STORE' AND "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 
+              2026-10-01 00:00:00' AND "O"."ORDERED_AT">=TIMESTAMP' 2023-10-03 00:00:00' AND "UPDATED_AT">=TIMESTAMP' 2023-10-03 
+              00:00:00')
+  17 - access("M"."REGION_CODE"="R"."REGION_CODE" AND "M"."STORE_FORMAT"="R"."STORE_FORMAT")
+  18 - access("W"."REGION_CODE"="R"."REGION_CODE" AND "W"."STORE_FORMAT"="R"."STORE_FORMAT")
+  19 - filter("W"."RN"=1)
+  20 - filter(ROW_NUMBER() OVER ( PARTITION BY "REGION_CODE","STORE_FORMAT" ORDER BY SUM("IS_RECORD") DESC 
+              ,"SALES_DAY"-TRUNC("SALES_DAY",'fmiw'))<=1)
+  24 - filter("R"."RECORD_RATE_PCT">"R"."FORMAT_AVG_RATE_PCT")
+  31 - filter("M"."RN"=1)
+  32 - filter(ROW_NUMBER() OVER ( PARTITION BY "REGION_CODE","STORE_FORMAT" ORDER BY SUM("IS_RECORD") DESC 
+              ,TRUNC("SALES_DAY",'fmmm'))<=1)
+ 
+SQL Analysis Report (identified by operation id/Query Block Name/Object Alias):
+-------------------------------------------------------------------------------
+ 
+   4 -  SEL$3B0AF40A
+           -  The query block has 1 cartesian product which may be 
+              expensive. Consider adding join conditions or removing the 
+              disconnected tables or views.
+\end{lstlisting}
+\end{landscape}
+
+\paragraph{Wnioski z planu}
+Oracle skanuje \texttt{CUSTOMER\_ORDER} i agreguje sprzedaż do poziomu sklepu oraz dnia. Iloczyn kalendarza i aktywnych sklepów jest zamierzony, ponieważ pozwala uwzględnić dni bez sprzedaży, choć raport planu sygnalizuje połączenie kartezjańskie. Wynik pośredni jest materializowany i ponownie odczytywany dla kilku obliczeń rankingowych. Indeks po kanale, statusie i dacie należy sprawdzić pomiarem, ponieważ szeroki przedział dat może nadal sprzyjać pełnemu skanowi.
+
+\clearpage
+\section*{T3. Efekt kampanii}
+Zakres \texttt{STARTS\_AT} filtruje pełny skan małej tabeli \texttt{CAMPAIGN} (Id 3). \texttt{CUSTOMER\_ORDER} jest czytane pełnym skanem co najmniej w dwóch gałęziach (Id 9 i 24), a pozycje zamówień przez \texttt{PK\_ORDER\_LINE} (Id 28). Warunki \texttt{ORDERED\_AT} są zapisane bez funkcji na kolumnie i mogą być podstawą testów indeksów złożonych.
+\subsection*{Zapytanie}
+\begin{lstlisting}[style=sql]
+WITH campaigns AS (
+  SELECT c.campaign_id, c.campaign_type, c.channel, c.budget, c.target_segment,
+         c.starts_at, c.ends_at,
+         TRUNC(c.starts_at) start_day,
+         TRUNC(c.ends_at) + CASE WHEN c.ends_at > TRUNC(c.ends_at) THEN 1 ELSE 0 END end_day,
+         CASE WHEN EXTRACT(MONTH FROM c.starts_at) IN (3, 4, 5) THEN 'WIOSNA'
+              WHEN EXTRACT(MONTH FROM c.starts_at) IN (6, 7, 8) THEN 'LATO'
+              WHEN EXTRACT(MONTH FROM c.starts_at) IN (9, 10, 11) THEN 'JESIEN'
+              ELSE 'ZIMA' END season
+  FROM campaign c
+  WHERE c.starts_at >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24)
+    AND c.starts_at < TRUNC(DATE '2026-10-01', 'MM')
+), periods AS (
+  SELECT c.*, start_day - (end_day - start_day) pre_start_day
+  FROM campaigns c
+), participants AS (
+  SELECT DISTINCT c.campaign_id, o.customer_id
+  FROM periods c JOIN customer_order o ON o.campaign_id = c.campaign_id
+  WHERE o.order_status = 'COMPLETED'
+    AND o.ordered_at >= c.starts_at AND o.ordered_at < c.ends_at
+), participant_sales AS (
+  SELECT c.campaign_id, p.customer_id,
+         CASE WHEN c.target_segment = u.customer_segment THEN 'TARGET' ELSE 'OTHER' END audience,
+         SUM(CASE WHEN o.ordered_at < c.start_day THEN l.line_net_amount ELSE 0 END) pre_net,
+         SUM(CASE WHEN o.ordered_at >= c.start_day THEN l.line_net_amount ELSE 0 END) during_net,
+         SUM(CASE WHEN o.ordered_at < c.start_day THEN l.quantity ELSE 0 END) pre_units,
+         SUM(CASE WHEN o.ordered_at >= c.start_day THEN l.quantity ELSE 0 END) during_units,
+         SUM(CASE WHEN o.ordered_at >= c.start_day THEN l.discount_amount ELSE 0 END) during_discount,
+         SUM(CASE WHEN o.ordered_at >= c.start_day THEN l.quantity * l.unit_price ELSE 0 END) during_gross
+  FROM periods c
+  JOIN participants p ON p.campaign_id = c.campaign_id
+  JOIN customer u ON u.customer_id = p.customer_id
+  JOIN customer_order o ON o.customer_id = p.customer_id
+                       AND o.order_status = 'COMPLETED'
+                       AND o.ordered_at >= c.pre_start_day
+                       AND o.ordered_at < c.end_day
+  JOIN order_line l ON l.order_id = o.order_id
+  GROUP BY c.campaign_id, p.customer_id, c.target_segment, u.customer_segment
+), group_audience AS (
+  SELECT c.campaign_type, c.channel, c.season, s.audience, COUNT(*) customers,
+         SUM(s.pre_net) pre_net, SUM(s.during_net) during_net,
+         SUM(s.pre_units) pre_units, SUM(s.during_units) during_units,
+         SUM(s.during_discount) during_discount, SUM(s.during_gross) during_gross
+  FROM participant_sales s JOIN periods c ON c.campaign_id = s.campaign_id
+  GROUP BY c.campaign_type, c.channel, c.season, s.audience
+), campaign_groups AS (
+  SELECT campaign_type, channel, season, COUNT(*) campaigns, SUM(budget) budget,
+         ROUND(AVG(end_day - start_day), 1) avg_duration_days,
+         LISTAGG(DISTINCT TO_CHAR(starts_at, 'YYYY-MM'), ', ')
+           WITHIN GROUP (ORDER BY TO_CHAR(starts_at, 'YYYY-MM')) start_months
+  FROM periods
+  WHERE campaign_id IN (SELECT campaign_id FROM participants)
+  GROUP BY campaign_type, channel, season
+), ranked_groups AS (
+  SELECT g.*,
+         ROUND(100 * (t.during_net - t.pre_net) / NULLIF(t.pre_net, 0), 2) group_uplift_pct,
+         RANK() OVER (PARTITION BY g.campaign_type
+                      ORDER BY (t.during_net - t.pre_net) / NULLIF(t.pre_net, 0) DESC NULLS LAST) type_rank
+  FROM campaign_groups g
+  JOIN (SELECT campaign_type, channel, season, SUM(pre_net) pre_net, SUM(during_net) during_net
+        FROM group_audience GROUP BY campaign_type, channel, season) t
+    ON t.campaign_type = g.campaign_type AND t.channel = g.channel AND t.season = g.season
+)
+SELECT r.campaign_type, r.type_rank, r.channel, r.season, r.start_months, r.campaigns,
+       r.avg_duration_days, r.group_uplift_pct,
+       a.audience, a.customers,
+       ROUND(a.pre_net / a.customers, 2) avg_pre_net,
+       ROUND(a.during_net / a.customers, 2) avg_during_net,
+       ROUND(a.pre_units / a.customers, 2) avg_pre_units,
+       ROUND(a.during_units / a.customers, 2) avg_during_units,
+       ROUND(100 * (a.during_net - a.pre_net) / NULLIF(a.pre_net, 0), 2) uplift_pct,
+       ROUND(100 * a.during_discount / NULLIF(a.during_gross, 0), 2) discount_share_pct,
+       ROUND(a.during_discount / NULLIF(r.budget, 0), 4) discount_budget_ratio
+FROM ranked_groups r
+JOIN group_audience a ON a.campaign_type = r.campaign_type
+                     AND a.channel = r.channel AND a.season = r.season
+ORDER BY r.campaign_type, r.type_rank, r.channel, r.season, a.audience;
+\end{lstlisting}
+
+\subsection*{Plan zapytania i predykaty}
+\begin{landscape}
+\begin{lstlisting}[style=plan]
+Plan hash value: 1894312334
+ 
+------------------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                | Name                      | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+------------------------------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                         |                           |     1 |  2209 |       | 29147   (1)| 00:00:02 |
+|   1 |  TEMP TABLE TRANSFORMATION               |                           |       |       |       |            |          |
+|   2 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6605_39C174 |       |       |       |            |          |
+|*  3 |    TABLE ACCESS FULL                     | CAMPAIGN                  |   112 |  6160 |       |     3   (0)| 00:00:01 |
+|   4 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6606_39C174 |       |       |       |            |          |
+|   5 |    HASH UNIQUE                           |                           |   208K|    10M|    13M|  9149   (1)| 00:00:01 |
+|*  6 |     HASH JOIN                            |                           |   208K|    10M|       |  6349   (1)| 00:00:01 |
+|   7 |      VIEW                                |                           |   112 |  2912 |       |     2   (0)| 00:00:01 |
+|   8 |       TABLE ACCESS FULL                  | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|*  9 |      TABLE ACCESS FULL                   | CUSTOMER_ORDER            |  1109K|    30M|       |  6345   (1)| 00:00:01 |
+|  10 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6607_39C174 |       |       |       |            |          |
+|  11 |    HASH GROUP BY                         |                           |    12 |  1368 |       | 19657   (1)| 00:00:01 |
+|* 12 |     HASH JOIN                            |                           |  5877 |   654K|       | 19656   (1)| 00:00:01 |
+|  13 |      VIEW                                |                           |   112 |  3024 |       |     2   (0)| 00:00:01 |
+|  14 |       TABLE ACCESS FULL                  | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|  15 |      VIEW                                |                           |  5877 |   499K|       | 19654   (1)| 00:00:01 |
+|  16 |       HASH GROUP BY                      |                           |  5877 |   596K|   704K| 19654   (1)| 00:00:01 |
+|  17 |        NESTED LOOPS                      |                           |  5877 |   596K|       | 19513   (1)| 00:00:01 |
+|  18 |         NESTED LOOPS                     |                           |  6873 |   596K|       | 19513   (1)| 00:00:01 |
+|* 19 |          HASH JOIN                       |                           |  2291 |   183K|       | 12639   (1)| 00:00:01 |
+|* 20 |           HASH JOIN                      |                           |  2291 |   152K|       | 11272   (1)| 00:00:01 |
+|  21 |            VIEW                          |                           |   112 |  3024 |       |     2   (0)| 00:00:01 |
+|  22 |             TABLE ACCESS FULL            | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|* 23 |            HASH JOIN                     |                           |   916K|    35M|    89M| 11268   (1)| 00:00:01 |
+|* 24 |             TABLE ACCESS FULL            | CUSTOMER_ORDER            |  2135K|    65M|       |  6347   (1)| 00:00:01 |
+|  25 |             VIEW                         |                           |   155K|  1370K|       |   318   (1)| 00:00:01 |
+|  26 |              TABLE ACCESS FULL           | SYS_TEMP_0FD9D6606_39C174 |   155K|  1370K|       |   318   (1)| 00:00:01 |
+|  27 |           TABLE ACCESS FULL              | CUSTOMER                  |   400K|  5468K|       |  1366   (1)| 00:00:01 |
+|* 28 |          INDEX RANGE SCAN                | PK_ORDER_LINE             |     3 |       |       |     2   (0)| 00:00:01 |
+|  29 |         TABLE ACCESS BY INDEX ROWID      | ORDER_LINE                |     3 |    66 |       |     3   (0)| 00:00:01 |
+|  30 |   SORT ORDER BY                          |                           |     1 |  2209 |       |   338   (2)| 00:00:01 |
+|* 31 |    HASH JOIN                             |                           |     1 |  2209 |       |   337   (2)| 00:00:01 |
+|  32 |     VIEW                                 |                           |     1 |  2090 |       |   330   (2)| 00:00:01 |
+|  33 |      WINDOW SORT                         |                           |     1 |   144 |       |   330   (2)| 00:00:01 |
+|* 34 |       HASH JOIN                          |                           |     1 |   144 |       |   329   (1)| 00:00:01 |
+|  35 |        VIEW                              |                           |     6 |   570 |       |   321   (1)| 00:00:01 |
+|  36 |         SORT GROUP BY                    |                           |     6 |   360 |       |   321   (1)| 00:00:01 |
+|* 37 |          HASH JOIN SEMI                  |                           |   112 |  6720 |       |   320   (1)| 00:00:01 |
+|  38 |           VIEW                           |                           |   112 |  6272 |       |     2   (0)| 00:00:01 |
+|  39 |            TABLE ACCESS FULL             | SYS_TEMP_0FD9D6605_39C174 |   112 |  6160 |       |     2   (0)| 00:00:01 |
+|  40 |           VIEW                           | VW_NSO_1                  |   155K|   608K|       |   318   (1)| 00:00:01 |
+|  41 |            VIEW                          |                           |   155K|   608K|       |   318   (1)| 00:00:01 |
+|  42 |             TABLE ACCESS FULL            | SYS_TEMP_0FD9D6606_39C174 |   155K|  1370K|       |   318   (1)| 00:00:01 |
+|  43 |        VIEW                              |                           |     6 |   294 |       |     8  (13)| 00:00:01 |
+|  44 |         HASH GROUP BY                    |                           |     6 |   294 |       |     8  (13)| 00:00:01 |
+|  45 |          VIEW                            |                           |  1320 | 64680 |       |     7   (0)| 00:00:01 |
+|  46 |           TABLE ACCESS FULL              | SYS_TEMP_0FD9D6607_39C174 |  1320 |   146K|       |     7   (0)| 00:00:01 |
+|  47 |     VIEW                                 |                           |  1320 |   153K|       |     7   (0)| 00:00:01 |
+|  48 |      TABLE ACCESS FULL                   | SYS_TEMP_0FD9D6607_39C174 |  1320 |   146K|       |     7   (0)| 00:00:01 |
+------------------------------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$6BC70995
+   2 - SEL$CCA5E655
+   3 - SEL$CCA5E655 / "C"@"SEL$10"
+   4 - SEL$54065350
+   7 - SEL$C42C8493 / "C"@"SEL$1"
+   8 - SEL$C42C8493 / "T1"@"SEL$C42C8493"
+   9 - SEL$54065350 / "O"@"SEL$1"
+  10 - SEL$D96B7615
+  13 - SEL$C42C8491 / "C"@"SEL$2"
+  14 - SEL$C42C8491 / "T1"@"SEL$C42C8491"
+  15 - SEL$91B4BFD9 / "S"@"SEL$2"
+  16 - SEL$91B4BFD9
+  21 - SEL$C42C8492 / "C"@"SEL$6"
+  22 - SEL$C42C8492 / "T1"@"SEL$C42C8492"
+  24 - SEL$91B4BFD9 / "O"@"SEL$8"
+  25 - SEL$FE32BFB3 / "P"@"SEL$6"
+  26 - SEL$FE32BFB3 / "T1"@"SEL$FE32BFB3"
+  27 - SEL$91B4BFD9 / "U"@"SEL$7"
+  28 - SEL$91B4BFD9 / "L"@"SEL$9"
+  29 - SEL$91B4BFD9 / "L"@"SEL$9"
+  32 - SEL$74680776 / "R"@"SEL$3"
+  33 - SEL$74680776
+  35 - SEL$81B4A55D / "G"@"SEL$4"
+  36 - SEL$81B4A55D
+  38 - SEL$C42C8490 / "PERIODS"@"SEL$15"
+  39 - SEL$C42C8490 / "T1"@"SEL$C42C8490"
+  40 - SEL$F42BAC74 / "VW_NSO_1"@"SEL$81B4A55D"
+  41 - SEL$FE32BFB2 / "PARTICIPANTS"@"SEL$16"
+  42 - SEL$FE32BFB2 / "T1"@"SEL$FE32BFB2"
+  43 - SEL$5        / "T"@"SEL$4"
+  44 - SEL$5       
+  45 - SEL$722829E4 / "GROUP_AUDIENCE"@"SEL$5"
+  46 - SEL$722829E4 / "T1"@"SEL$722829E4"
+  47 - SEL$722829E3 / "A"@"SEL$3"
+  48 - SEL$722829E3 / "T1"@"SEL$722829E3"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - filter("C"."STARTS_AT">=TIMESTAMP' 2024-10-01 00:00:00' AND "C"."STARTS_AT"<TIMESTAMP' 2026-10-01 00:00:00' 
+              AND "ENDS_AT">TIMESTAMP' 2024-10-01 00:00:00')
+   6 - access("O"."CAMPAIGN_ID"="C"."CAMPAIGN_ID")
+       filter("O"."ORDERED_AT"<"C"."ENDS_AT" AND "O"."ORDERED_AT">="C"."STARTS_AT")
+   9 - filter("O"."CAMPAIGN_ID" IS NOT NULL AND "O"."ORDER_STATUS"='COMPLETED')
+  12 - access("C"."CAMPAIGN_ID"="S"."CAMPAIGN_ID")
+  19 - access("U"."CUSTOMER_ID"="P"."CUSTOMER_ID")
+  20 - access("P"."CAMPAIGN_ID"="C"."CAMPAIGN_ID")
+       filter("O"."ORDERED_AT">=INTERNAL_FUNCTION("C"."PRE_START_DAY") AND 
+              "O"."ORDERED_AT"<INTERNAL_FUNCTION("C"."END_DAY"))
+  23 - access("O"."CUSTOMER_ID"="P"."CUSTOMER_ID")
+  24 - filter("O"."ORDER_STATUS"='COMPLETED')
+  28 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  31 - access("A"."CAMPAIGN_TYPE"="R"."CAMPAIGN_TYPE" AND "A"."CHANNEL"="R"."CHANNEL" AND "A"."SEASON"="R"."SEASON")
+  34 - access("T"."CAMPAIGN_TYPE"="G"."CAMPAIGN_TYPE" AND "T"."CHANNEL"="G"."CHANNEL" AND "T"."SEASON"="G"."SEASON")
+  37 - access("CAMPAIGN_ID"="CAMPAIGN_ID")
+\end{lstlisting}
+\end{landscape}
+
+\paragraph{Wnioski z planu}
+Pełny skan niewielkiej tabeli \texttt{CAMPAIGN} ma niski koszt, więc indeks daty kampanii nie jest pierwszym kandydatem. Większą pracę powodują dwa odczyty \texttt{CUSTOMER\_ORDER}, potrzebne do wyznaczenia uczestników i ich sprzedaży. Dla pozycji zamówień Oracle używa już zakresowego skanu indeksu \texttt{PK\_ORDER\_LINE}. Najbardziej uzasadnione do testu są osobne indeksy \texttt{(CAMPAIGN\_ID, ORDERED\_AT)} i \texttt{(CUSTOMER\_ID, ORDERED\_AT)} na zamówieniach.
+
+\clearpage
+\section*{T4. Naliczenie punktów bonusowych}
+Plan \texttt{INSERT ... SELECT} skanuje \texttt{LOYALTY\_EVENT} w dwóch częściach: sprawdzeniu istniejących bonusów i agregacji przyznanych punktów (Id 18 i 26). Zakres \texttt{ENDS\_AT} jest filtrem na \texttt{CAMPAIGN} (Id 16). \texttt{MAX(EVENT\_ID)} korzysta z indeksu klucza głównego (Id 3). Ta metoda przydziału identyfikatorów nie jest bezpieczna dla równoległych sesji; docelowo potrzebna jest sekwencja.
+\subsection*{Zapytanie}
+\begin{lstlisting}[style=sql]
+INSERT INTO loyalty_event
+  (event_id, customer_id, order_id, event_at, event_type, points_delta,
+   source, description, expires_at)
+WITH candidates AS (
+  SELECT o.order_id, o.customer_id, o.ordered_at, c.campaign_id, c.budget,
+         SUM(l.points_earned) *
+           CASE WHEN c.target_segment = u.customer_segment THEN 2 ELSE 1 END bonus_points
+  FROM customer_order o
+  JOIN customer u ON u.customer_id = o.customer_id
+  JOIN campaign c ON c.campaign_id = o.campaign_id
+  JOIN order_line l ON l.order_id = o.order_id
+  WHERE c.campaign_type = 'BONUS_POINTS'
+    AND u.account_status = 'ACTIVE'
+    AND o.order_status = 'COMPLETED'
+    AND o.ordered_at >= c.starts_at AND o.ordered_at < c.ends_at
+    AND c.ends_at >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -24)
+    AND c.ends_at < TRUNC(DATE '2026-10-01', 'MM')
+    AND NOT EXISTS (
+      SELECT 1 FROM loyalty_event e
+      WHERE e.order_id = o.order_id AND e.event_type = 'EARN' AND e.source = 'CAMPAIGN'
+    )
+  GROUP BY o.order_id, o.customer_id, o.ordered_at, c.campaign_id, c.budget,
+           c.target_segment, u.customer_segment
+  HAVING SUM(l.points_earned) > 0
+), already_granted AS (
+  SELECT o.campaign_id, SUM(e.points_delta) points
+  FROM loyalty_event e JOIN customer_order o ON o.order_id = e.order_id
+  WHERE e.event_type = 'EARN' AND e.source = 'CAMPAIGN'
+  GROUP BY o.campaign_id
+), budgeted AS (
+  SELECT x.*, NVL(g.points, 0)
+           + SUM(x.bonus_points) OVER (PARTITION BY x.campaign_id ORDER BY x.ordered_at, x.order_id
+                                       ROWS UNBOUNDED PRECEDING) cumulative_points
+  FROM candidates x
+  LEFT JOIN already_granted g ON g.campaign_id = x.campaign_id
+)
+SELECT (SELECT NVL(MAX(event_id),0) FROM loyalty_event)
+         + ROW_NUMBER() OVER (ORDER BY order_id),
+       customer_id, order_id, CAST(TIMESTAMP '2026-10-01 00:00:00' AS TIMESTAMP),
+       'EARN', bonus_points,
+       'CAMPAIGN', 'Bonus za zakonczona kampanie',
+       CAST(ADD_MONTHS(DATE '2026-10-01', 12) AS TIMESTAMP)
+FROM budgeted
+WHERE budget IS NULL OR cumulative_points * 0.10 <= budget;
+\end{lstlisting}
+Po pomyślnym wykonaniu poza pomiarem: \texttt{COMMIT;}
+\subsection*{Plan zapytania i predykaty}
+\begin{landscape}
+\begin{lstlisting}[style=plan]
+Plan hash value: 720108153
+ 
+---------------------------------------------------------------------------------------------------------
+| Id  | Operation                      | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------------------
+|   0 | INSERT STATEMENT               |                |     1 |    43 |       | 53374   (1)| 00:00:03 |
+|   1 |  LOAD TABLE CONVENTIONAL       | LOYALTY_EVENT  |       |       |       |            |          |
+|   2 |   SORT AGGREGATE               |                |     1 |     6 |       |            |          |
+|   3 |    INDEX FULL SCAN (MIN/MAX)   | SYS_C009381    |     1 |     6 |       |     3   (0)| 00:00:01 |
+|   4 |   WINDOW SORT                  |                |     1 |    43 |       | 53374   (1)| 00:00:03 |
+|*  5 |    VIEW                        |                |     1 |    43 |       | 53370   (1)| 00:00:03 |
+|   6 |     WINDOW SORT                |                |     1 |    61 |       | 53370   (1)| 00:00:03 |
+|*  7 |      HASH JOIN OUTER           |                |     1 |    61 |       | 53369   (1)| 00:00:03 |
+|   8 |       JOIN FILTER CREATE       | :BF0000        |     1 |    45 |       | 35427   (1)| 00:00:02 |
+|   9 |        VIEW                    |                |     1 |    45 |       | 35427   (1)| 00:00:02 |
+|* 10 |         FILTER                 |                |       |       |       |            |          |
+|  11 |          SORT GROUP BY         |                |     1 |   134 |       | 35427   (1)| 00:00:02 |
+|* 12 |           HASH JOIN            |                |   235K|    30M|    12M| 35423   (1)| 00:00:02 |
+|* 13 |            HASH JOIN           |                | 91841 |    10M|    10M| 18453   (1)| 00:00:01 |
+|* 14 |             HASH JOIN ANTI     |                | 91841 |  9237K|  9112K| 15993   (1)| 00:00:01 |
+|* 15 |              HASH JOIN         |                | 97116 |  7966K|       |  6351   (1)| 00:00:01 |
+|* 16 |               TABLE ACCESS FULL| CAMPAIGN       |    42 |  2058 |       |     3   (0)| 00:00:01 |
+|* 17 |               TABLE ACCESS FULL| CUSTOMER_ORDER |  1108K|    36M|       |  6346   (1)| 00:00:01 |
+|* 18 |              TABLE ACCESS FULL | LOYALTY_EVENT  | 60512 |  1122K|       |  9112   (1)| 00:00:01 |
+|* 19 |             TABLE ACCESS FULL  | CUSTOMER       |   368K|  7913K|       |  1367   (1)| 00:00:01 |
+|  20 |            TABLE ACCESS FULL   | ORDER_LINE     |  6170K|    52M|       | 10229   (1)| 00:00:01 |
+|  21 |       VIEW                     |                |   160 |  2560 |       | 17942   (1)| 00:00:01 |
+|  22 |        SORT GROUP BY           |                |   160 |  5120 |       | 17942   (1)| 00:00:01 |
+|  23 |         JOIN FILTER USE        | :BF0000        | 60117 |  1878K|       | 17940   (1)| 00:00:01 |
+|* 24 |          HASH JOIN             |                | 60117 |  1878K|    48M| 17940   (1)| 00:00:01 |
+|  25 |           TABLE ACCESS FULL    | CUSTOMER_ORDER |  2400K|    20M|       |  6339   (1)| 00:00:01 |
+|* 26 |           TABLE ACCESS FULL    | LOYALTY_EVENT  | 60512 |  1359K|       |  9112   (1)| 00:00:01 |
+---------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$10      
+   2 - SEL$11      
+   3 - SEL$11       / "LOYALTY_EVENT"@"SEL$11"
+   5 - SEL$77FA2FC9 / "BUDGETED"@"SEL$10"
+   6 - SEL$77FA2FC9
+   9 - SEL$60E664F7 / "X"@"SEL$1"
+  10 - SEL$60E664F7
+  16 - SEL$60E664F7 / "C"@"SEL$4"
+  17 - SEL$60E664F7 / "O"@"SEL$3"
+  18 - SEL$60E664F7 / "E"@"SEL$7"
+  19 - SEL$60E664F7 / "U"@"SEL$3"
+  20 - SEL$60E664F7 / "L"@"SEL$5"
+  21 - SEL$3ECFA362 / "G"@"SEL$1"
+  22 - SEL$3ECFA362
+  25 - SEL$3ECFA362 / "O"@"SEL$2"
+  26 - SEL$3ECFA362 / "E"@"SEL$2"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   5 - filter("BUDGET" IS NULL OR "BUDGET">="CUMULATIVE_POINTS"*0.10)
+   7 - access("G"."CAMPAIGN_ID"(+)="X"."CAMPAIGN_ID")
+  10 - filter(SUM("L"."POINTS_EARNED")>0)
+  12 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  13 - access("U"."CUSTOMER_ID"="O"."CUSTOMER_ID")
+  14 - access("E"."ORDER_ID"="O"."ORDER_ID")
+  15 - access("C"."CAMPAIGN_ID"="O"."CAMPAIGN_ID")
+       filter("O"."ORDERED_AT">="C"."STARTS_AT" AND "O"."ORDERED_AT"<"C"."ENDS_AT")
+  16 - filter("C"."CAMPAIGN_TYPE"='BONUS_POINTS' AND "C"."ENDS_AT">=TIMESTAMP' 2024-10-01 
+              00:00:00' AND "C"."ENDS_AT"<TIMESTAMP' 2026-10-01 00:00:00' AND "C"."STARTS_AT"<TIMESTAMP' 
+              2026-10-01 00:00:00')
+  17 - filter("O"."CAMPAIGN_ID" IS NOT NULL AND "O"."ORDER_STATUS"='COMPLETED' AND 
+              "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00')
+  18 - filter("E"."SOURCE"='CAMPAIGN' AND "E"."EVENT_TYPE"='EARN')
+  19 - filter("U"."ACCOUNT_STATUS"='ACTIVE')
+  24 - access("O"."ORDER_ID"="E"."ORDER_ID")
+  26 - filter("E"."SOURCE"='CAMPAIGN' AND "E"."EVENT_TYPE"='EARN')
+ 
+Note
+-----
+   - this is an adaptive plan
+\end{lstlisting}
+\end{landscape}
+
+\paragraph{Wnioski z planu}
+Plan sprawdza brak wcześniejszego bonusu przez \texttt{HASH JOIN ANTI}, a następnie agreguje punkty już przyznane kampaniom. Obie części czytają \texttt{LOYALTY\_EVENT} pełnym skanem, dlatego indeks po \texttt{ORDER\_ID}, \texttt{EVENT\_TYPE} i \texttt{SOURCE} jest ważnym kandydatem. Odczyt maksymalnego \texttt{EVENT\_ID} korzysta już z indeksu klucza głównego, więc nowy indeks nie jest tam potrzebny. Szacowany jeden wiersz na początku planu nie jest pomiarem liczby faktycznie dodanych zdarzeń.
+
+\clearpage
+\section*{T5. Przeliczenie segmentów klientów}
+Plan aktualizacji skanuje \texttt{CUSTOMER}, \texttt{ORDER\_LINE}, \texttt{CUSTOMER\_ORDER} oraz \texttt{LOYALTY\_EVENT}. Zakres ostatnich 12 miesięcy jest filtrem na \texttt{ORDERED\_AT} (Id 12); drugi skan zamówień (Id 20) liczy ostatni zakup bez ograniczenia daty. Agregacje i percentyle mogą dominować nawet po dodaniu indeksu daty.
+\subsection*{Zapytanie}
+\begin{lstlisting}[style=sql]
+UPDATE customer c
+SET c.customer_segment = x.new_segment,
+    c.updated_at = CAST(TIMESTAMP '2026-10-01 00:00:00' AS TIMESTAMP)
+FROM (
+  WITH spend AS (
+    SELECT o.customer_id,
+           SUM(CASE WHEN o.ordered_at < ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -6)
+                    THEN l.line_net_amount ELSE 0 END) spend_h1,
+           SUM(CASE WHEN o.ordered_at >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -6)
+                    THEN l.line_net_amount ELSE 0 END) spend_h2
+    FROM customer_order o JOIN order_line l ON l.order_id = o.order_id
+    WHERE o.order_status = 'COMPLETED'
+      AND o.ordered_at >= ADD_MONTHS(TRUNC(DATE '2026-10-01', 'MM'), -12)
+      AND o.ordered_at < TRUNC(DATE '2026-10-01', 'MM')
+    GROUP BY o.customer_id
+  ), last_purchase AS (
+    SELECT customer_id, MAX(ordered_at) last_order_at
+    FROM customer_order WHERE order_status = 'COMPLETED' GROUP BY customer_id
+  ), balance AS (
+    SELECT customer_id, SUM(points_delta) points_balance
+    FROM loyalty_event GROUP BY customer_id
+  ), base AS (
+    SELECT c.customer_id, c.customer_segment, c.region_code,
+           NVL(s.spend_h1,0) spend_h1, NVL(s.spend_h2,0) spend_h2, NVL(b.points_balance,0) points_balance,
+           lp.last_order_at
+    FROM customer c
+    LEFT JOIN spend s ON s.customer_id = c.customer_id
+    LEFT JOIN balance b ON b.customer_id = c.customer_id
+    LEFT JOIN last_purchase lp ON lp.customer_id = c.customer_id
+    WHERE c.account_status = 'ACTIVE'
+  ), scored AS (
+    SELECT b.*,
+           PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY spend_h1) OVER (PARTITION BY region_code) p95_h1,
+           PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY spend_h2) OVER (PARTITION BY region_code) p95_h2
+    FROM base b
+  )
+  SELECT customer_id,
+         CASE WHEN (spend_h1 >= p95_h1 AND spend_h2 >= p95_h2 AND spend_h2 > 0)
+                   OR points_balance > 3000 THEN 'VIP'
+              WHEN customer_segment = 'VIP' AND
+                   (last_order_at IS NULL OR last_order_at < ADD_MONTHS(DATE '2026-10-01', -6))
+                   THEN 'STANDARD'
+              ELSE customer_segment END new_segment
+  FROM scored
+) x
+WHERE c.customer_id = x.customer_id
+  AND c.customer_segment <> x.new_segment;
+\end{lstlisting}
+Po pomyślnym wykonaniu poza pomiarem: \texttt{COMMIT;}
+\subsection*{Plan zapytania i predykaty}
+\begin{landscape}
+\begin{lstlisting}[style=plan]
+Plan hash value: 2415953611
+ 
+-------------------------------------------------------------------------------------------------------
+| Id  | Operation                    | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------------------------------
+|   0 | UPDATE STATEMENT             |                |   184K|    23M|       | 89117   (1)| 00:00:04 |
+|   1 |  UPDATE                      | CUSTOMER       |       |       |       |            |          |
+|*  2 |   HASH JOIN                  |                |   184K|    23M|    21M| 89117   (1)| 00:00:04 |
+|   3 |    TABLE ACCESS FULL         | CUSTOMER       |   400K|    16M|       |  1367   (1)| 00:00:01 |
+|   4 |    VIEW                      |                |   368K|    32M|       | 84879   (1)| 00:00:04 |
+|   5 |     WINDOW SORT              |                |   368K|    32M|    36M| 84879   (1)| 00:00:04 |
+|   6 |      WINDOW SORT             |                |   368K|    32M|    36M| 84879   (1)| 00:00:04 |
+|*  7 |       HASH JOIN RIGHT OUTER  |                |   368K|    32M|    13M| 69146   (1)| 00:00:03 |
+|   8 |        VIEW                  |                |   335K|     9M|       | 34988   (1)| 00:00:02 |
+|   9 |         SORT GROUP BY        |                |   335K|    13M|   107M| 34988   (1)| 00:00:02 |
+|* 10 |          HASH JOIN           |                |  1989K|    81M|   135M| 24914   (1)| 00:00:01 |
+|  11 |           TABLE ACCESS FULL  | ORDER_LINE     |  6170K|    64M|       | 10227   (1)| 00:00:01 |
+|* 12 |           TABLE ACCESS FULL  | CUSTOMER_ORDER |   775K|    23M|       |  6345   (1)| 00:00:01 |
+|* 13 |        HASH JOIN RIGHT OUTER |                |   368K|    21M|    10M| 32185   (1)| 00:00:02 |
+|  14 |         VIEW                 |                |   358K|  6303K|       | 14512   (1)| 00:00:01 |
+|  15 |          SORT GROUP BY       |                |   358K|  3151K|    64M| 14512   (1)| 00:00:01 |
+|  16 |           TABLE ACCESS FULL  | LOYALTY_EVENT  |  3367K|    28M|       |  9108   (1)| 00:00:01 |
+|* 17 |         HASH JOIN RIGHT OUTER|                |   368K|    15M|    10M| 16187   (1)| 00:00:01 |
+|  18 |          VIEW                |                |   363K|  6386K|       | 13641   (1)| 00:00:01 |
+|  19 |           SORT GROUP BY      |                |   363K|  9224K|    73M| 13641   (1)| 00:00:01 |
+|* 20 |            TABLE ACCESS FULL | CUSTOMER_ORDER |  2135K|    52M|       |  6343   (1)| 00:00:01 |
+|* 21 |          TABLE ACCESS FULL   | CUSTOMER       |   368K|  9351K|       |  1367   (1)| 00:00:01 |
+-------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$439FA0D7
+   3 - SEL$439FA0D7 / "C"@"UPD$1"
+   4 - SEL$F1FFDD41 / "SCORED"@"SEL$13"
+   5 - SEL$F1FFDD41
+   8 - SEL$FC56C448 / "S"@"SEL$1"
+   9 - SEL$FC56C448
+  11 - SEL$FC56C448 / "L"@"SEL$7"
+  12 - SEL$FC56C448 / "O"@"SEL$7"
+  14 - SEL$10       / "B"@"SEL$3"
+  15 - SEL$10      
+  16 - SEL$10       / "LOYALTY_EVENT"@"SEL$10"
+  18 - SEL$9        / "LP"@"SEL$5"
+  19 - SEL$9       
+  20 - SEL$9        / "CUSTOMER_ORDER"@"SEL$9"
+  21 - SEL$F1FFDD41 / "C"@"SEL$2"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - access("C"."CUSTOMER_ID"="CUSTOMER_ID")
+       filter("C"."CUSTOMER_SEGMENT"<>CASE  WHEN ((("SPEND_H1">="P95_H1") AND 
+              ("SPEND_H2">="P95_H2") AND ("SPEND_H2">0)) OR ("POINTS_BALANCE">3000)) THEN 'VIP' WHEN 
+              (("CUSTOMER_SEGMENT"='VIP') AND (("LAST_ORDER_AT" IS NULL) OR ("LAST_ORDER_AT"<TIMESTAMP' 
+              2026-04-01 00:00:00'))) THEN 'STANDARD' ELSE "CUSTOMER_SEGMENT" END )
+   7 - access("S"."CUSTOMER_ID"(+)="C"."CUSTOMER_ID")
+  10 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  12 - filter("O"."ORDERED_AT">=TIMESTAMP' 2025-10-01 00:00:00' AND 
+              "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00')
+  13 - access("B"."CUSTOMER_ID"(+)="C"."CUSTOMER_ID")
+  17 - access("LP"."CUSTOMER_ID"(+)="C"."CUSTOMER_ID")
+  20 - filter("ORDER_STATUS"='COMPLETED')
+  21 - filter("C"."ACCOUNT_STATUS"='ACTIVE')
+\end{lstlisting}
+\end{landscape}
+
+\paragraph{Wnioski z planu}
+Plan osobno agreguje wydatki, saldo punktów i datę ostatniego zakupu, wykonując pełne skany dużych tabel. Dwa sortowania okienkowe są potrzebne do wyznaczenia progów percentylowych w regionach. Filtr ostatnich 12 miesięcy znajduje się przy skanie zamówień, ale drugi odczyt tej tabeli obejmuje całą historię zakupów. Indeks daty albo indeks \texttt{(CUSTOMER\_ID, ORDERED\_AT)} może zmienić dostęp do danych, lecz nie usunie kosztu agregacji i percentyli.
+
+\clearpage
+\section*{T6. Usunięcie kwalifikujących się zamówień}
+Pojedynczy \texttt{DELETE} usuwa zamówienia, a klucz obcy \texttt{ORDER\_LINE.ORDER\_ID} z \texttt{ON DELETE CASCADE} usuwa ich pozycje. Plan skanuje zamówienia i zdarzenia. Warunek „wszystkie zamówienia klienta” jest sprawdzany w agregacji \texttt{HAVING} (Id 4), więc próg daty nie stanowi prostego ograniczenia skanu zamówień. Koszt planu nie obejmuje wprost całego kosztu kaskadowego usuwania pozycji.
+\subsection*{Zapytanie}
+\begin{lstlisting}[style=sql]
+DELETE FROM customer_order o
+WHERE o.customer_id IN (
+  SELECT x.customer_id
+  FROM customer c
+  JOIN customer_order x ON x.customer_id = c.customer_id
+  LEFT JOIN (SELECT DISTINCT order_id FROM loyalty_event WHERE order_id IS NOT NULL) e
+    ON e.order_id = x.order_id
+  WHERE c.account_status = 'CLOSED'
+  GROUP BY x.customer_id
+  HAVING MAX(CASE WHEN x.order_status <> 'CANCELLED' OR x.ordered_at >= DATE '2026-10-01' - 90
+                    OR e.order_id IS NOT NULL THEN 1 ELSE 0 END) = 0
+);
+\end{lstlisting}
+Po pomyślnym wykonaniu poza pomiarem: \texttt{COMMIT;}
+\subsection*{Plan zapytania i predykaty}
+\begin{landscape}
+\begin{lstlisting}[style=plan]
+Plan hash value: 459810760
+ 
+---------------------------------------------------------------------------------------------------
+| Id  | Operation                | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------------
+|   0 | DELETE STATEMENT         |                | 12895 |   919K|       | 26385   (1)| 00:00:02 |
+|   1 |  DELETE                  | CUSTOMER_ORDER |       |       |       |            |          |
+|*  2 |   HASH JOIN RIGHT SEMI   |                | 12895 |   919K|       | 26385   (1)| 00:00:02 |
+|   3 |    VIEW                  | VW_NSO_1       |  1952 |  9760 |       | 20036   (1)| 00:00:01 |
+|*  4 |     FILTER               |                |       |       |       |            |          |
+|   5 |      SORT GROUP BY       |                |  1952 | 99552 |       | 20036   (1)| 00:00:01 |
+|*  6 |       HASH JOIN OUTER    |                |   195K|  9719K|  7288K| 20033   (1)| 00:00:01 |
+|*  7 |        HASH JOIN         |                |   130K|  5748K|       |  7716   (1)| 00:00:01 |
+|*  8 |         TABLE ACCESS FULL| CUSTOMER       | 19801 |   251K|       |  1367   (1)| 00:00:01 |
+|   9 |         TABLE ACCESS FULL| CUSTOMER_ORDER |  2400K|    73M|       |  6345   (1)| 00:00:01 |
+|* 10 |        TABLE ACCESS FULL | LOYALTY_EVENT  |  3345K|    19M|       |  9106   (1)| 00:00:01 |
+|  11 |    TABLE ACCESS FULL     | CUSTOMER_ORDER |  2400K|   155M|       |  6345   (1)| 00:00:01 |
+---------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$A635ED6F
+   3 - SEL$96A88087 / "VW_NSO_1"@"SEL$A635ED6F"
+   4 - SEL$96A88087
+   8 - SEL$96A88087 / "C"@"SEL$1"
+   9 - SEL$96A88087 / "X"@"SEL$1"
+  10 - SEL$96A88087 / "LOYALTY_EVENT"@"SEL$3"
+  11 - SEL$A635ED6F / "O"@"DEL$1"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - access("O"."CUSTOMER_ID"="CUSTOMER_ID")
+   4 - filter(MAX(CASE  WHEN ("X"."ORDER_STATUS"<>'CANCELLED' OR 
+              "X"."ORDERED_AT">=TIMESTAMP' 2026-07-03 00:00:00' OR "ORDER_ID" IS NOT NULL) THEN 1 ELSE 0 
+              END )=0)
+   6 - access("ORDER_ID"(+)="X"."ORDER_ID")
+   7 - access("X"."CUSTOMER_ID"="C"."CUSTOMER_ID")
+   8 - filter("C"."ACCOUNT_STATUS"='CLOSED')
+  10 - filter("ORDER_ID"(+) IS NOT NULL)
+\end{lstlisting}
+\end{landscape}
+
+\paragraph{Wnioski z planu}
+Oracle skanuje klientów, zamówienia i zdarzenia, aby wyznaczyć klientów spełniających warunek dotyczący wszystkich ich zamówień. Próg 90 dni jest sprawdzany wewnątrz agregacji \texttt{HAVING}, więc indeks samej daty nie daje prostego dostępu zakresowego. Indeksy po \texttt{CUSTOMER\_ORDER.CUSTOMER\_ID} i \texttt{LOYALTY\_EVENT.ORDER\_ID} są kandydatami do porównania dla złączeń i kontroli powiązań. Plan \texttt{EXPLAIN PLAN} nie pokazuje rzeczywistej liczby pozycji usuniętych przez \texttt{ON DELETE CASCADE}; trzeba to zmierzyć przy wykonaniu z \texttt{ROLLBACK}.
+
+\section*{Powtórzenie pomiaru}
+Plik \texttt{collect\_plans.py} ponownie zbiera plany z bieżącej bazy bez wykonywania zapytań. Przy porównaniu po utworzeniu jednego indeksu należy odnotować DDL, statystyki, hash planu, koszt, szacowane wiersze, sposób dostępu i predykaty. Do oceny rzeczywistej wydajności potrzebny jest osobny pomiar wykonania z \texttt{DBMS\_XPLAN.DISPLAY\_CURSOR(..., 'ALLSTATS LAST')} po bezpiecznym wykonaniu zapytania.
+\end{document}

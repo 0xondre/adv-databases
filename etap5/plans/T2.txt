@@ -1,0 +1,101 @@
+Plan hash value: 1741567176
+ 
+------------------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                | Name                      | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+------------------------------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                         |                           |    12 |  2220 |       | 21131   (1)| 00:00:01 |
+|   1 |  TEMP TABLE TRANSFORMATION               |                           |       |       |       |            |          |
+|   2 |   LOAD AS SELECT (CURSOR DURATION MEMORY)| SYS_TEMP_0FD9D6602_39C174 |       |       |       |            |          |
+|*  3 |    VIEW                                  |                           |  6916 |   452K|       | 20881   (1)| 00:00:01 |
+|   4 |     WINDOW SORT                          |                           |  6916 |   351K|       | 20881   (1)| 00:00:01 |
+|   5 |      WINDOW SORT                         |                           |  6916 |   351K|       | 20881   (1)| 00:00:01 |
+|*  6 |       HASH JOIN OUTER                    |                           |  6916 |   351K|       | 20879   (1)| 00:00:01 |
+|   7 |        MERGE JOIN CARTESIAN              |                           |   466 | 13980 |       |     5   (0)| 00:00:01 |
+|   8 |         VIEW                             |                           |     1 |     6 |       |     2   (0)| 00:00:01 |
+|*  9 |          CONNECT BY WITHOUT FILTERING    |                           |       |       |       |            |          |
+|  10 |           FAST DUAL                      |                           |     1 |       |       |     2   (0)| 00:00:01 |
+|  11 |         BUFFER SORT                      |                           |   466 | 11184 |       |     5   (0)| 00:00:01 |
+|* 12 |          TABLE ACCESS FULL               | STORE                     |   466 | 11184 |       |     3   (0)| 00:00:01 |
+|  13 |        VIEW                              |                           |  1259K|    26M|       | 20872   (1)| 00:00:01 |
+|  14 |         HASH GROUP BY                    |                           |  1259K|    55M|    77M| 20872   (1)| 00:00:01 |
+|* 15 |          TABLE ACCESS FULL               | CUSTOMER_ORDER            |  1259K|    55M|       |  6352   (1)| 00:00:01 |
+|  16 |   SORT ORDER BY                          |                           |    12 |  2220 |       |   250   (4)| 00:00:01 |
+|* 17 |    HASH JOIN                             |                           |    12 |  2220 |       |   249   (3)| 00:00:01 |
+|* 18 |     HASH JOIN                            |                           |    23 |  3289 |       |   227   (2)| 00:00:01 |
+|* 19 |      VIEW                                |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|* 20 |       WINDOW SORT PUSHED RANK            |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  21 |        HASH GROUP BY                     |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  22 |         VIEW                             |                           |  6916 |   195K|       |    19   (0)| 00:00:01 |
+|  23 |          TABLE ACCESS FULL               | SYS_TEMP_0FD9D6602_39C174 |  6916 |   297K|       |    19   (0)| 00:00:01 |
+|* 24 |      VIEW                                |                           |    46 |  5244 |       |   206   (1)| 00:00:01 |
+|  25 |       WINDOW SORT                        |                           |    46 |  5428 |  1000K|   206   (1)| 00:00:01 |
+|  26 |        HASH GROUP BY                     |                           |    46 |  5428 |  1000K|   206   (1)| 00:00:01 |
+|  27 |         VIEW                             | VW_DAG_0                  |  6916 |   796K|       |    20   (5)| 00:00:01 |
+|  28 |          HASH GROUP BY                   |                           |  6916 |   276K|       |    20   (5)| 00:00:01 |
+|  29 |           VIEW                           |                           |  6916 |   276K|       |    19   (0)| 00:00:01 |
+|  30 |            TABLE ACCESS FULL             | SYS_TEMP_0FD9D6602_39C174 |  6916 |   297K|       |    19   (0)| 00:00:01 |
+|* 31 |     VIEW                                 |                           |    32 |  1344 |       |    21  (10)| 00:00:01 |
+|* 32 |      WINDOW SORT PUSHED RANK             |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  33 |       HASH GROUP BY                      |                           |    32 |   928 |       |    21  (10)| 00:00:01 |
+|  34 |        VIEW                              |                           |  6916 |   195K|       |    19   (0)| 00:00:01 |
+|  35 |         TABLE ACCESS FULL                | SYS_TEMP_0FD9D6602_39C174 |  6916 |   297K|       |    19   (0)| 00:00:01 |
+------------------------------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$20DAB4D6
+   2 - SEL$9       
+   3 - SEL$3B0AF40A / "M"@"SEL$9"
+   4 - SEL$3B0AF40A
+   8 - SEL$5        / "D"@"SEL$3"
+   9 - SEL$5       
+  10 - SEL$5        / "DUAL"@"SEL$5"
+  12 - SEL$3B0AF40A / "S"@"SEL$3"
+  13 - SEL$6        / "X"@"SEL$4"
+  14 - SEL$6       
+  15 - SEL$6        / "O"@"SEL$6"
+  19 - SEL$10       / "W"@"SEL$1"
+  20 - SEL$10      
+  22 - SEL$D422CD18 / "RECORD_DAYS"@"SEL$10"
+  23 - SEL$D422CD18 / "T1"@"SEL$D422CD18"
+  24 - SEL$3A6674F7 / "R"@"SEL$1"
+  25 - SEL$3A6674F7
+  27 - SEL$9B94FA1B / "VW_DAG_0"@"SEL$3A6674F7"
+  28 - SEL$9B94FA1B
+  29 - SEL$D422CD16 / "RECORD_DAYS"@"SEL$12"
+  30 - SEL$D422CD16 / "T1"@"SEL$D422CD16"
+  31 - SEL$11       / "M"@"SEL$2"
+  32 - SEL$11      
+  34 - SEL$D422CD17 / "RECORD_DAYS"@"SEL$11"
+  35 - SEL$D422CD17 / "T1"@"SEL$D422CD17"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - filter(INTERNAL_FUNCTION("SALES_DAY")>=TO_DATE(' 2024-10-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AND 
+              "OPENED_ON"<=INTERNAL_FUNCTION("SALES_DAY"))
+   6 - access("X"."STORE_ID"(+)="S"."STORE_ID" AND INTERNAL_FUNCTION("X"."SALES_DAY"(+))=INTERNAL_FUNCTION("D"."SALES_
+              DAY"))
+   9 - filter(LEVEL<=1094)
+  12 - filter("S"."IS_ACTIVE"='Y')
+  15 - filter("O"."ORDER_CHANNEL"='STORE' AND "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 
+              2026-10-01 00:00:00' AND "O"."ORDERED_AT">=TIMESTAMP' 2023-10-03 00:00:00' AND "UPDATED_AT">=TIMESTAMP' 2023-10-03 
+              00:00:00')
+  17 - access("M"."REGION_CODE"="R"."REGION_CODE" AND "M"."STORE_FORMAT"="R"."STORE_FORMAT")
+  18 - access("W"."REGION_CODE"="R"."REGION_CODE" AND "W"."STORE_FORMAT"="R"."STORE_FORMAT")
+  19 - filter("W"."RN"=1)
+  20 - filter(ROW_NUMBER() OVER ( PARTITION BY "REGION_CODE","STORE_FORMAT" ORDER BY SUM("IS_RECORD") DESC 
+              ,"SALES_DAY"-TRUNC("SALES_DAY",'fmiw'))<=1)
+  24 - filter("R"."RECORD_RATE_PCT">"R"."FORMAT_AVG_RATE_PCT")
+  31 - filter("M"."RN"=1)
+  32 - filter(ROW_NUMBER() OVER ( PARTITION BY "REGION_CODE","STORE_FORMAT" ORDER BY SUM("IS_RECORD") DESC 
+              ,TRUNC("SALES_DAY",'fmmm'))<=1)
+ 
+SQL Analysis Report (identified by operation id/Query Block Name/Object Alias):
+-------------------------------------------------------------------------------
+ 
+   4 -  SEL$3B0AF40A
+           -  The query block has 1 cartesian product which may be 
+              expensive. Consider adding join conditions or removing the 
+              disconnected tables or views.

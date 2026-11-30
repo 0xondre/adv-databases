@@ -1,0 +1,64 @@
+Plan hash value: 2415953611
+ 
+-------------------------------------------------------------------------------------------------------
+| Id  | Operation                    | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------------------------------
+|   0 | UPDATE STATEMENT             |                |   184K|    23M|       | 89117   (1)| 00:00:04 |
+|   1 |  UPDATE                      | CUSTOMER       |       |       |       |            |          |
+|*  2 |   HASH JOIN                  |                |   184K|    23M|    21M| 89117   (1)| 00:00:04 |
+|   3 |    TABLE ACCESS FULL         | CUSTOMER       |   400K|    16M|       |  1367   (1)| 00:00:01 |
+|   4 |    VIEW                      |                |   368K|    32M|       | 84879   (1)| 00:00:04 |
+|   5 |     WINDOW SORT              |                |   368K|    32M|    36M| 84879   (1)| 00:00:04 |
+|   6 |      WINDOW SORT             |                |   368K|    32M|    36M| 84879   (1)| 00:00:04 |
+|*  7 |       HASH JOIN RIGHT OUTER  |                |   368K|    32M|    13M| 69146   (1)| 00:00:03 |
+|   8 |        VIEW                  |                |   335K|     9M|       | 34988   (1)| 00:00:02 |
+|   9 |         SORT GROUP BY        |                |   335K|    13M|   107M| 34988   (1)| 00:00:02 |
+|* 10 |          HASH JOIN           |                |  1989K|    81M|   135M| 24914   (1)| 00:00:01 |
+|  11 |           TABLE ACCESS FULL  | ORDER_LINE     |  6170K|    64M|       | 10227   (1)| 00:00:01 |
+|* 12 |           TABLE ACCESS FULL  | CUSTOMER_ORDER |   775K|    23M|       |  6345   (1)| 00:00:01 |
+|* 13 |        HASH JOIN RIGHT OUTER |                |   368K|    21M|    10M| 32185   (1)| 00:00:02 |
+|  14 |         VIEW                 |                |   358K|  6303K|       | 14512   (1)| 00:00:01 |
+|  15 |          SORT GROUP BY       |                |   358K|  3151K|    64M| 14512   (1)| 00:00:01 |
+|  16 |           TABLE ACCESS FULL  | LOYALTY_EVENT  |  3367K|    28M|       |  9108   (1)| 00:00:01 |
+|* 17 |         HASH JOIN RIGHT OUTER|                |   368K|    15M|    10M| 16187   (1)| 00:00:01 |
+|  18 |          VIEW                |                |   363K|  6386K|       | 13641   (1)| 00:00:01 |
+|  19 |           SORT GROUP BY      |                |   363K|  9224K|    73M| 13641   (1)| 00:00:01 |
+|* 20 |            TABLE ACCESS FULL | CUSTOMER_ORDER |  2135K|    52M|       |  6343   (1)| 00:00:01 |
+|* 21 |          TABLE ACCESS FULL   | CUSTOMER       |   368K|  9351K|       |  1367   (1)| 00:00:01 |
+-------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$439FA0D7
+   3 - SEL$439FA0D7 / "C"@"UPD$1"
+   4 - SEL$F1FFDD41 / "SCORED"@"SEL$13"
+   5 - SEL$F1FFDD41
+   8 - SEL$FC56C448 / "S"@"SEL$1"
+   9 - SEL$FC56C448
+  11 - SEL$FC56C448 / "L"@"SEL$7"
+  12 - SEL$FC56C448 / "O"@"SEL$7"
+  14 - SEL$10       / "B"@"SEL$3"
+  15 - SEL$10      
+  16 - SEL$10       / "LOYALTY_EVENT"@"SEL$10"
+  18 - SEL$9        / "LP"@"SEL$5"
+  19 - SEL$9       
+  20 - SEL$9        / "CUSTOMER_ORDER"@"SEL$9"
+  21 - SEL$F1FFDD41 / "C"@"SEL$2"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - access("C"."CUSTOMER_ID"="CUSTOMER_ID")
+       filter("C"."CUSTOMER_SEGMENT"<>CASE  WHEN ((("SPEND_H1">="P95_H1") AND 
+              ("SPEND_H2">="P95_H2") AND ("SPEND_H2">0)) OR ("POINTS_BALANCE">3000)) THEN 'VIP' WHEN 
+              (("CUSTOMER_SEGMENT"='VIP') AND (("LAST_ORDER_AT" IS NULL) OR ("LAST_ORDER_AT"<TIMESTAMP' 
+              2026-04-01 00:00:00'))) THEN 'STANDARD' ELSE "CUSTOMER_SEGMENT" END )
+   7 - access("S"."CUSTOMER_ID"(+)="C"."CUSTOMER_ID")
+  10 - access("L"."ORDER_ID"="O"."ORDER_ID")
+  12 - filter("O"."ORDERED_AT">=TIMESTAMP' 2025-10-01 00:00:00' AND 
+              "O"."ORDER_STATUS"='COMPLETED' AND "O"."ORDERED_AT"<TIMESTAMP' 2026-10-01 00:00:00')
+  13 - access("B"."CUSTOMER_ID"(+)="C"."CUSTOMER_ID")
+  17 - access("LP"."CUSTOMER_ID"(+)="C"."CUSTOMER_ID")
+  20 - filter("ORDER_STATUS"='COMPLETED')
+  21 - filter("C"."ACCOUNT_STATUS"='ACTIVE')

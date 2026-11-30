@@ -1,0 +1,106 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{geometry}
+\usepackage{listings}
+\usepackage{hyperref}
+\geometry{margin=2cm}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\lstdefinestyle{command}{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Zaawansowane Bazy Danych}\\[3pt]
+Grupa B3\\
+Jędrzej Ciechanowski (273146), Bartosz Iwanicki (273163)\\[8pt]
+{\LARGE\bfseries System lojalnościowy odzieżowej sieci handlowej}\\[3pt]
+{\large Etap 6: automatyczny pomiar czasu i planów wykonania}
+\end{center}
+
+\section*{Cel i dane testowe}
+Celem było zebranie minimalnego i maksymalnego czasu wykonania T1--T6, liczby uruchomień oraz kosztu planu. Użyto instrukcji SQL z etapu 5, ze stałą datą odniesienia 1 października 2026 r. Bazowy zbiór zawiera 12\,384\,321 wierszy w siedmiu tabelach, w tym 2\,400\,000 zamówień, 6\,170\,930 pozycji i 3\,367\,731 zdarzeń punktowych. Środowiskiem jest obraz \texttt{gvenzl/oracle-free:23.26.3-slim}.
+
+\section*{Metoda i utrzymanie tych samych warunków}
+\begin{enumerate}
+\item Przed pierwszą zmianą skrypt sprawdza SHA-256 schematu, manifestu i zamrożonych CSV względem pliku \path{etap5/baseline_sha256.txt}. Niezgodność przerywa pomiar.
+\item Przed każdym z \textbf{pięciu pełnych przebiegów} skrypt usuwa i tworzy siedem tabel schematu \texttt{LOYALTY}, wczytuje te same CSV i sprawdza liczności. Odtworzenie usuwa również dodatkowe indeksy. Następnie zbiera pełne statystyki Oracle: \texttt{estimate\_percent=100}, bez histogramów, \texttt{degree=1}. Dzięki temu dane i statystyki optymalizatora są powtarzalne.
+\item Bezpośrednio przed \textbf{każdym} T1--T6 kontener Oracle jest restartowany. Czyści to SGA, w tym bufor danych i \textit{shared pool}, także między zapytaniami w jednym przebiegu.
+\item Każdą instrukcję wykonano \textbf{raz na przebieg}, bez rozgrzewki. Dla T1--T3 czas obejmuje \texttt{execute} i pełne pobranie wyników, a dla T4--T6 samo \texttt{execute}. \texttt{ROLLBACK} jest wykonywany po zatrzymaniu stopera. Po przebiegu skrypt ponownie kontroluje liczności tabel.
+\item Plan pobierany jest przed pomiarem przez \texttt{EXPLAIN PLAN} i \texttt{DBMS\_XPLAN.DISPLAY} z formatem \texttt{TYPICAL +PREDICATE +ALIAS +NOTE}. Koszt pochodzi z korzenia planu (\texttt{Id=0}). Planowanie, zapis planu, restart i ładowanie danych nie są mierzone.
+\end{enumerate}
+
+\section*{Wyniki}
+\begin{center}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\hline
+Instrukcja & Min. [ms] & Maks. [ms] & Mediana [ms] & Uruch. & Koszt & Wiersze \\
+\hline
+T1 & 5613,846 & 6114,120 & 5870,663 & 5 & 134480 & 240 \\
+T2 & 1790,693 & 1896,438 & 1840,112 & 5 & 9451 & 22 \\
+T3 & 8539,590 & 10441,506 & 9396,514 & 5 & 17528 & 80 \\
+T4 & 1964,535 & 2198,024 & 2030,399 & 5 & 51187 & 154037 \\
+T5 & 5547,296 & 5612,063 & 5561,065 & 5 & 64863 & 11345 \\
+T6 & 6600,917 & 7235,454 & 6797,914 & 5 & 33046 & 96 \\
+\hline
+\end{tabular}
+\end{center}
+„Wiersze” oznaczają pobrane wyniki dla T1--T3 oraz zmienione wiersze przed wycofaniem T4--T6. Liczba wierszy i koszt były takie same we wszystkich pięciu próbach danej instrukcji. Koszt jest oszacowaniem optymalizatora, nie czasem w milisekundach; T1 ma najwyższy koszt, ale T3 działa najdłużej.
+
+\section*{Surowe czasy [ms]}
+\begin{center}
+\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrrrrr}
+\hline
+Instrukcja & Przebieg 1 & Przebieg 2 & Przebieg 3 & Przebieg 4 & Przebieg 5 \\
+\hline
+T1 & 6114,120 & 6109,889 & 5822,680 & 5870,663 & 5613,846 \\
+T2 & 1840,112 & 1808,775 & 1874,868 & 1896,438 & 1790,693 \\
+T3 & 10441,506 & 9189,123 & 9793,043 & 9396,514 & 8539,590 \\
+T4 & 1964,535 & 2030,399 & 2198,024 & 2160,468 & 2019,746 \\
+T5 & 5547,296 & 5561,065 & 5575,368 & 5612,063 & 5559,125 \\
+T6 & 6797,914 & 6687,690 & 7235,454 & 7106,144 & 6600,917 \\
+\hline
+\end{tabular}
+\end{center}
+Najkrótszą medianę ma T2 (dni rekordowej sprzedaży), a najdłuższą T3 (efekt kampanii). Rozstęp T3 wynosi 22,3\% wartości minimalnej, podczas gdy dla T5 jest to 1,2\%. Reset bazy nie eliminuje zmienności obciążenia CPU i dysku ani cache systemu gospodarza.
+
+\section*{Stabilność planów wykonania}
+Koszt oraz układ operacji każdego planu pozostały takie same w pięciu przebiegach. Surowy \texttt{Plan hash value} zmienił się dla T3 i T4. Odtworzenie tabel spowodowało zmianę automatycznych nazw indeksów \texttt{SYS\_C...} i obiektów \texttt{SYS\_TEMP\_...}; po pominięciu tych nazw teksty planów były identyczne. Zmiana liczbowego hasha nie oznacza tu zmiany strategii wykonania.
+\begin{center}
+\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrr}
+\hline
+Instrukcja & Hash 1 & Hash 2 & Hash 3 & Hash 4 & Hash 5 \\
+\hline
+T1 & 212916543 & 212916543 & 212916543 & 212916543 & 212916543 \\
+T2 & 1741567176 & 1741567176 & 1741567176 & 1741567176 & 1741567176 \\
+T3 & 3392336844 & 2769539262 & 817203402 & 1019811894 & 2263731880 \\
+T4 & 1647587556 & 704348519 & 3642038313 & 3453888606 & 4019616693 \\
+T5 & 3825832250 & 3825832250 & 3825832250 & 3825832250 & 3825832250 \\
+T6 & 3079333653 & 3079333653 & 3079333653 & 3079333653 & 3079333653 \\
+\hline
+\end{tabular}
+\end{center}
+Pełne teksty 30 planów są w \path{etap6/results/20261129T185927Z/plans/} jako \path{passN_T*.txt}. Plany z \texttt{EXPLAIN PLAN} są oszacowaniami; nie pokazują rzeczywistych czasów operatorów. Koszt T6 nie obejmuje wprost całego kosztu kaskadowego usuwania pozycji zamówień.
+
+\section*{Powtórzenie pomiaru przy prowadzącym}
+W katalogu projektu należy wykonać:
+\begin{lstlisting}[style=command]
+.venv/bin/python etap6/benchmark.py
+\end{lstlisting}
+Program tworzy nowy katalog wyników z \path{runs.csv} (30 pomiarów), \path{summary.csv} oraz 30 plikami planów. Wykonanie usuwa bieżącą zawartość siedmiu tabel schematu \texttt{LOYALTY} i dodatkowe indeksy, dlatego należy użyć projektowej bazy testowej. Wyniki tego raportu pochodzą z \path{etap6/results/20261129T185927Z/}.
+
+\section*{Punkt odniesienia do kolejnych etapów}
+Ten etap mierzy wariant bazowy: schemat zawiera indeksy wymagane przez klucze główne i ograniczenia \texttt{UNIQUE}, bez dodatkowych indeksów optymalizacyjnych. W kolejnych etapach będą testowane indeksy oraz zapisywanie wektorowe. Każdy wariant należy porównać z powyższymi czasami, liczbami wierszy i planami przy tym samym logicznym zbiorze danych oraz tej samej liczbie przebiegów. Przy teście indeksu trzeba go utworzyć \textbf{po każdym odtworzeniu tabel}, przed zebraniem statystyk i pomiarem; obecny skrypt resetujący usuwa dodatkowe indeksy. Wyniki wariantów wektorowych wymagają osobnego opisu sposobu zapisu i odtworzenia danych. W tym raporcie nie przypisuje się im jeszcze wyników ani korzyści wydajnościowych.
+
+Kontrola SHA-256 obejmuje również \path{schema.sql}. Samo utworzenie indeksu osobnym poleceniem SQL nie zmienia plików i nie powoduje błędu sumy kontrolnej. Zmiana \path{schema.sql} albo zamrożonych CSV spowoduje przerwanie obecnego skryptu przed pomiarem. Dla wariantu ze zmienionym schematem trzeba przygotować osobny zestaw sum kontrolnych i procedurę odtworzenia, zachowując te same dane logiczne; nie należy nadpisywać sum wariantu bazowego.
+
+\section*{Ograniczenia}
+Restart kontenera czyści pamięć Oracle, ale nie gwarantuje opróżnienia cache systemu gospodarza ani identycznego obciążenia maszyny. Kontrola liczności wykrywa zmianę liczby wierszy; przywrócenie pełnego stanu opiera się na ponownym wczytaniu tych samych CSV i \texttt{ROLLBACK} po instrukcjach zapisujących.
+
+\textbf{Dlaczego liczby różnią się od etapu 5?} Pliki CSV i schemat mają te same sumy SHA-256, ale statystyki optymalizatora są inne. Etap 5 korzystał z wcześniejszych statystyk, a etap 6 po każdym odtworzeniu zbiera pełne statystyki bez histogramów. Dlatego Oracle inaczej szacuje liczności i koszt: przykładowo koszt T1 wynosił około 744 tys. w etapie 5 i 134\,480 w etapie 6. Nawet T2 ma ten sam hash planu w obu etapach, lecz koszt zmienił się z 21\,131 na 9\,451. Ponadto kolumna \texttt{Rows} w planach etapu 5 jest \emph{oszacowaniem}, natomiast „Wiersze” w tabeli powyżej to liczba faktycznie pobrana lub zmieniona podczas wykonania. Tych wartości nie należy ze sobą utożsamiać.
+
+\end{document}

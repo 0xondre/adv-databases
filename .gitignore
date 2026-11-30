@@ -1,3 +1,5 @@
 .venv/
 __pycache__/
+etap6/results/
+etap5/baseline_data.tar.gz
 .DS_Store
